@@ -76,14 +76,14 @@ void AVectraCharacter::Tick(float DeltaSeconds)
 
 	// smooth view drop for crouch and slide (the engine moves the capsule but keeps the mesh in place)
 	const float TargetDrop = bIsCrouched ? CrouchViewDrop : 0.f;
-	CurrentViewDrop = FMath::FInterpTo(CurrentViewDrop, TargetDrop, DeltaSeconds, CrouchViewInterpSpeed);
+	CurrentViewDrop = FMath::Lerp(CurrentViewDrop, TargetDrop, 1.f - FMath::Exp(-FMath::Max(0.f, CrouchViewInterpSpeed) * DeltaSeconds));
 	FirstPersonMesh->SetRelativeLocation(FirstPersonMeshBaseLocation - FVector(0.f, 0.f, CurrentViewDrop));
 
 	// a little extra FOV when moving fast
 	const float Speed = GetVelocity().Size2D();
 	const float Alpha = FMath::Clamp((Speed - SpeedFOVStart) / FMath::Max(SpeedFOVFull - SpeedFOVStart, 1.f), 0.f, 1.f);
-	const float TargetFOV = BaseFieldOfView + SpeedFOVBoost * Alpha;
-	FirstPersonCameraComponent->SetFieldOfView(FMath::FInterpTo(FirstPersonCameraComponent->FieldOfView, TargetFOV, DeltaSeconds, 6.f));
+	const float TargetFOV = BaseFieldOfView + SpeedFOVBoost * FMath::SmoothStep(0.f, 1.f, Alpha);
+	FirstPersonCameraComponent->SetFieldOfView(FMath::Lerp(FirstPersonCameraComponent->FieldOfView, TargetFOV, 1.f - FMath::Exp(-6.f * DeltaSeconds)));
 }
 
 bool AVectraCharacter::CanJumpInternal_Implementation() const
@@ -138,6 +138,7 @@ void AVectraCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		// Jumping
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &AVectraCharacter::DoJumpStart);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &AVectraCharacter::DoJumpEnd);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Canceled, this, &AVectraCharacter::DoJumpEnd);
 
 		// Moving
 		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AVectraCharacter::MoveInput);
@@ -149,8 +150,10 @@ void AVectraCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		// Sprint and crouch / slide (hold)
 		EnhancedInputComponent->BindAction(VectraSprintAction, ETriggerEvent::Started, this, &AVectraCharacter::DoSprintStart);
 		EnhancedInputComponent->BindAction(VectraSprintAction, ETriggerEvent::Completed, this, &AVectraCharacter::DoSprintEnd);
+		EnhancedInputComponent->BindAction(VectraSprintAction, ETriggerEvent::Canceled, this, &AVectraCharacter::DoSprintEnd);
 		EnhancedInputComponent->BindAction(VectraCrouchAction, ETriggerEvent::Started, this, &AVectraCharacter::DoCrouchStart);
 		EnhancedInputComponent->BindAction(VectraCrouchAction, ETriggerEvent::Completed, this, &AVectraCharacter::DoCrouchEnd);
+		EnhancedInputComponent->BindAction(VectraCrouchAction, ETriggerEvent::Canceled, this, &AVectraCharacter::DoCrouchEnd);
 	}
 	else
 	{
@@ -203,7 +206,7 @@ void AVectraCharacter::DoJumpStart()
 {
 	if (UVectraMovementComponent* Move = GetVectraMovement())
 	{
-		Move->bJumpHeld = true;
+		Move->PressJump();
 	}
 
 	// pass Jump to the character
