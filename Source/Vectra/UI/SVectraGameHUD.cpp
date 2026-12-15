@@ -1005,7 +1005,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeKeypad()
 		];
 	}
 
-	auto Button = [](const TCHAR* Label, TFunction<void()> OnClick, TFunction<EVisibility()> GetVisibility)
+	auto Button = [](const TCHAR* Label, TFunction<void()> OnClick, TFunction<EVisibility()> GetVisibility) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
 			.Visibility_Lambda([GetVisibility]() { return GetVisibility(); })
@@ -1307,7 +1307,7 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		FSlateDrawElement::MakeBox(
 			OutDrawElements,
 			Layer,
-			AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(FVector2f(Screen.X - Size * 0.5f, Screen.Y - Size * 0.5f))),
+			AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(FVector2f(float(Screen.X) - Size * 0.5f, float(Screen.Y) - Size * 0.5f))),
 			VectraHUD::WhiteBrush(),
 			ESlateDrawEffect::None,
 			Color);
