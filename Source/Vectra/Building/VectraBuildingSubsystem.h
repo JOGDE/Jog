@@ -9,6 +9,7 @@
 
 class AVectraBuildingPiece;
 class APawn;
+class APlayerState;
 
 /**
  *  Runs on every machine. Clients use it to snap and colour the placement preview;
@@ -85,6 +86,7 @@ public:
 
 	/** A stable id for a player (used for cupboard authorization) */
 	static FString GetPlayerId(const APawn* Pawn);
+	static FString GetPlayerIdFromState(const APlayerState* PlayerState);
 
 protected:
 

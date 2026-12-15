@@ -1,6 +1,7 @@
 // Vectra - the building plan and hammer: placement preview, placing pieces, upgrading
 
 #include "Building/VectraBuildComponent.h"
+#include "Combat/VectraAbilityComponent.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Inventory/VectraInventoryComponent.h"
@@ -219,6 +220,12 @@ void UVectraBuildComponent::HidePreview()
 	bPlacementValid = false;
 }
 
+/** Forge's passive: building and upgrading cost less */
+static int32 ScaleCost(const AShooterCharacter* Character, int32 Amount)
+{
+	return FMath::Max(1, FMath::CeilToInt(Amount * UVectraAbilityComponent::GetBuildCostMultiplier(Character)));
+}
+
 static FString CostText(FName Item, int32 Amount, const UVectraInventoryComponent* Inventory, bool& bOutAffordable)
 {
 	const int32 Have = Inventory ? Inventory->CountItem(Item) : 0;
@@ -265,6 +272,7 @@ void UVectraBuildComponent::UpdatePlanPreview()
 	FName CostItem;
 	int32 CostAmount = 0;
 	VectraBuild::GetPlaceCost(Type, CostItem, CostAmount);
+	CostAmount = ScaleCost(Character, CostAmount);
 	bool bAffordable = false;
 	const FString Cost = CostText(CostItem, CostAmount, Character->GetInventory(), bAffordable);
 
@@ -415,6 +423,7 @@ void UVectraBuildComponent::UpdateHammerPrompt()
 		FName Item;
 		int32 Amount = 0;
 		VectraBuild::GetUpgradeCost(Piece->PieceType, Next, Item, Amount);
+		Amount = ScaleCost(Character, Amount);
 		bool bAffordable = false;
 		const FString Cost = CostText(Item, Amount, Character ? Character->GetInventory() : nullptr, bAffordable);
 		Line += FString::Printf(TEXT("\nLMB upgrade to %s  -  %s"), *VectraBuild::GetGradeName(Next).ToString(), *Cost);
@@ -503,6 +512,7 @@ void UVectraBuildComponent::ServerPlace_Implementation(FVectraBuildPlacement Pla
 	FName CostItem;
 	int32 CostAmount = 0;
 	VectraBuild::GetPlaceCost(Placement.Type, CostItem, CostAmount);
+	CostAmount = ScaleCost(Character, CostAmount);
 	if (Character->GetInventory()->CountItem(CostItem) < CostAmount)
 	{
 		return;
@@ -554,6 +564,7 @@ void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* P
 	FName Item;
 	int32 Amount = 0;
 	VectraBuild::GetUpgradeCost(Piece->PieceType, Next, Item, Amount);
+	Amount = ScaleCost(Character, Amount);
 	if (Character->GetInventory()->CountItem(Item) < Amount)
 	{
 		return;

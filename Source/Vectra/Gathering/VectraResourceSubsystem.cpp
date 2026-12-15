@@ -18,7 +18,18 @@ static constexpr float SpacingCell = 600.f;
 
 bool UVectraResourceSubsystem::LoadBiomeGrid()
 {
-	const FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("WorldGen"), TEXT("Vectra_BiomeGrid.txt"));
+	// each wipe's map can have its own biome layout (Vectra_BiomeGrid_<MapName>.txt from the world
+	// generator run with a new --seed); without one, fall back to the shared grid
+	FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("WorldGen"), TEXT("Vectra_BiomeGrid.txt"));
+	if (const UWorld* World = GetWorld())
+	{
+		const FString MapName = UWorld::RemovePIEPrefix(World->GetMapName());
+		const FString PerMap = FPaths::Combine(FPaths::ProjectDir(), TEXT("WorldGen"), FString::Printf(TEXT("Vectra_BiomeGrid_%s.txt"), *MapName));
+		if (FPaths::FileExists(PerMap))
+		{
+			Path = PerMap;
+		}
+	}
 	TArray<FString> Lines;
 	if (!FFileHelper::LoadFileToStringArray(Lines, *Path) || Lines.Num() < 2)
 	{

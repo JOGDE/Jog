@@ -138,7 +138,11 @@ AVectraBuildingPiece* UVectraBuildingSubsystem::FindNearestPiece(const FVector& 
 
 FString UVectraBuildingSubsystem::GetPlayerId(const APawn* Pawn)
 {
-	const APlayerState* PS = Pawn ? Pawn->GetPlayerState() : nullptr;
+	return GetPlayerIdFromState(Pawn ? Pawn->GetPlayerState() : nullptr);
+}
+
+FString UVectraBuildingSubsystem::GetPlayerIdFromState(const APlayerState* PS)
+{
 	if (!PS)
 	{
 		return FString();

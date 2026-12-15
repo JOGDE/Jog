@@ -15,6 +15,12 @@ AVectraLootContainer::AVectraLootContainer()
 	bReplicates = true;
 	SetReplicatingMovement(false);
 
+	// 300 players: only people nearby hear about crates, and only a few times a second
+	// (an inventory change forces an update, so looting still feels instant)
+	SetNetCullDistanceSquared(FMath::Square(20000.f));
+	SetNetUpdateFrequency(4.f);
+	SetMinNetUpdateFrequency(1.f);
+
 	// placeholder box until we have crate meshes
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	RootComponent = Mesh;
@@ -214,6 +220,7 @@ void AVectraLootContainer::FillFromStacks(const TArray<FVectraItemStack>& Stacks
 
 void AVectraLootContainer::HandleInventoryChanged()
 {
+	ForceNetUpdate();
 	if (bWasFilled && bDestroyWhenEmpty && Inventory->IsEmpty())
 	{
 		// short delay so whoever emptied it finishes their transfer first
