@@ -26,6 +26,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Shooter")
 	TSubclassOf<UShooterUI> ShooterUIClass;
 
+	/** The template's team score counter (off: it covers the compass) */
+	UPROPERTY(EditAnywhere, Category="Shooter")
+	bool bShowTemplateScore = false;
+
 	/** Pointer to the UI widget */
 	TObjectPtr<UShooterUI> ShooterUI;
 
@@ -94,6 +98,9 @@ protected:
 	virtual void BeginPlay() override;
 
 public:
+
+	/** A player who logged off alive wakes up in their sleeping body instead of spawning a new one */
+	virtual void RestartPlayer(AController* NewPlayer) override;
 
 	/** Increases the score for the given team */
 	void IncrementTeamScore(uint8 TeamByte);

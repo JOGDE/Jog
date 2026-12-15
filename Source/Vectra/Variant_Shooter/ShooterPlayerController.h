@@ -89,4 +89,15 @@ protected:
 
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;
+
+	/** Server: sleeping bag / beacon picked on the death screen (0 = random beach) */
+	int32 PendingRespawnBagId = 0;
+
+public:
+
+	/** Server: the player is leaving; their body is saved so they wake up there when they come back */
+	virtual void PawnLeavingGame() override;
+
+	/** Server: where the next respawn happens (0 = random beach) */
+	void SetPendingRespawnBag(int32 BagId) { PendingRespawnBagId = BagId; }
 };

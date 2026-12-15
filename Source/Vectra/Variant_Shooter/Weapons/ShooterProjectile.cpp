@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Building/VectraBuildingPiece.h"
+#include "ShooterCharacter.h"
 
 AShooterProjectile::AShooterProjectile()
 {
@@ -91,6 +92,7 @@ void AShooterProjectile::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Ot
 	} else {
 
 		// single hit projectile. Process the collided actor
+		ImpactHit = Hit;
 		ProcessHit(Other, OtherComp, Hit.ImpactPoint, -Hit.ImpactNormal);
 
 	}
@@ -152,26 +154,38 @@ void AShooterProjectile::ExplosionCheck(const FVector& ExplosionCenter)
 
 void AShooterProjectile::ProcessHit(AActor* HitActor, UPrimitiveComponent* HitComp, const FVector& HitLocation, const FVector& HitDirection)
 {
+	AController* InstigatorController = GetInstigator() ? GetInstigator()->GetController() : nullptr;
+
 	// have we hit a character?
 	if (ACharacter* HitCharacter = Cast<ACharacter>(HitActor))
 	{
 		// ignore the owner of this projectile
 		if (HitCharacter != GetOwner() || bDamageOwner)
 		{
-			// apply damage to the character
-			AController* InstigatorController = GetInstigator() ? GetInstigator()->GetController() : nullptr;
-			UGameplayStatics::ApplyDamage(HitCharacter, HitDamage, InstigatorController, this, HitDamageType);
+			// gun table damage is on a 100-HP scale: scale it to the character's health
+			float Damage = HitDamage;
+			if (DamageOverride > 0.0f)
+			{
+				const AShooterCharacter* Shooter = Cast<AShooterCharacter>(HitCharacter);
+				Damage = DamageOverride * (Shooter ? Shooter->GetMaxHealth() / 100.0f : 1.0f);
+			}
+
+			if (!bExplodeOnHit && ImpactHit.GetActor() == HitActor)
+			{
+				// a point hit carries the bone, so the character can tell a headshot
+				UGameplayStatics::ApplyPointDamage(HitCharacter, Damage, HitDirection, ImpactHit, InstigatorController, this, HitDamageType);
+			}
+			else
+			{
+				UGameplayStatics::ApplyDamage(HitCharacter, Damage, InstigatorController, this, HitDamageType);
+			}
 		}
 	}
-
-	// building pieces take damage too (they decide how much from the damage causer)
-	if (HitActor && !Cast<ACharacter>(HitActor) && HitActor->CanBeDamaged())
+	else if (HitActor && HitActor->CanBeDamaged() && HitActor != GetOwner())
 	{
-		AController* InstigatorController = GetInstigator() ? GetInstigator()->GetController() : nullptr;
-		if (HitActor->IsA(AVectraBuildingPiece::StaticClass()))
-		{
-			UGameplayStatics::ApplyDamage(HitActor, HitDamage, InstigatorController, this, HitDamageType);
-		}
+		// building pieces, deployables, ability walls... each decides how much it takes from the damage causer
+		const float Damage = DamageOverride > 0.0f ? DamageOverride : HitDamage;
+		UGameplayStatics::ApplyDamage(HitActor, Damage, InstigatorController, this, HitDamageType);
 	}
 
 	// have we hit a physics object?

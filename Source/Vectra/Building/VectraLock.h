@@ -89,4 +89,7 @@ public:
 
 	/** Server: may this player put a lock on it? */
 	virtual bool CanAttachLock(const AShooterCharacter* User, FString& OutReason) const = 0;
+
+	/** Every machine: what the lock looks like (see VectraLocks::GetVisual), for prompts and the keypad */
+	virtual uint8 GetLockVisual() const = 0;
 };

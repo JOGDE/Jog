@@ -3,6 +3,7 @@
 
 #include "ShooterCharacter.h"
 #include "ShooterWeapon.h"
+#include "Vectra.h"
 #include "EnhancedInputComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/PawnNoiseEmitterComponent.h"
@@ -33,6 +34,21 @@
 #include "UI/SVectraGameHUD.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PlayerState.h"
+#include "Combat/VectraAbilityComponent.h"
+#include "Combat/VectraReconDrone.h"
+#include "Combat/VectraGunTypes.h"
+#include "Combat/VectraHeroTypes.h"
+#include "Building/VectraLock.h"
+#include "Building/VectraBuildingPiece.h"
+#include "Building/VectraBuildingSubsystem.h"
+#include "Crafting/VectraSleepingBag.h"
+#include "Movement/VectraMovementComponent.h"
+#include "World/VectraWorldState.h"
+#include "World/VectraSaveSubsystem.h"
+#include "ShooterPlayerController.h"
+#include "ShooterProjectile.h"
+#include "Engine/DamageEvents.h"
+#include "EngineUtils.h"
 
 AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -51,6 +67,16 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 	GatherComponent = CreateDefaultSubobject<UVectraGatherComponent>(TEXT("GatherComponent"));
 	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
 	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
+	AbilityComponent = CreateDefaultSubobject<UVectraAbilityComponent>(TEXT("AbilityComponent"));
+
+	// head, chest, legs
+	WearInventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("WearInventory"));
+	WearInventory->NumSlots = 3;
+
+	// 300 players: others hear about you within 400 m, at up to 30 updates a second
+	SetNetCullDistanceSquared(FMath::Square(40000.f));
+	SetNetUpdateFrequency(30.f);
+	SetMinNetUpdateFrequency(10.f);
 }
 
 void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -62,6 +88,14 @@ void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION(AShooterCharacter, OwnedWeapons, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, LootingContainer, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, SelectedHotbarSlot, COND_OwnerOnly);
+	DOREPLIFETIME(AShooterCharacter, bDowned);
+	DOREPLIFETIME(AShooterCharacter, DownedHealth);
+	DOREPLIFETIME(AShooterCharacter, ReviveProgress);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, RespawnOptions, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, PendingInviteFrom, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, TeamPings, COND_OwnerOnly);
+	DOREPLIFETIME(AShooterCharacter, bSleeping);
+	DOREPLIFETIME(AShooterCharacter, SleeperName);
 }
 
 void AShooterCharacter::PostInitializeComponents()
@@ -94,6 +128,15 @@ void AShooterCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
 	// clear the respawn timer
 	GetWorld()->GetTimerManager().ClearTimer(RespawnTimer);
 
+	// leaving or respawning: a drone we were flying goes too
+	if (HasAuthority())
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->EndDrone();
+		}
+	}
+
 	// give the mouse back and remove our HUD
 	if (bInventoryOpen)
 	{
@@ -106,6 +149,11 @@ void AShooterCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
 void AShooterCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (HasAuthority() && bDowned)
+	{
+		TickDowned(DeltaSeconds);
+	}
 
 	// server: close the container if we walked away, died, or it's gone
 	if (HasAuthority() && LootingContainer)
@@ -137,6 +185,28 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 			InteractTraceCooldown = 0.1f;
 			UpdateInteractFocus();
 		}
+
+		// the keypad closes when you walk away from its door or box
+		if (LockPanelTarget.IsValid() && FVector::DistSquared(LockPanelTarget->GetActorLocation(), GetActorLocation()) > FMath::Square(450.f))
+		{
+			CloseLockPanel();
+		}
+		else if (!LockPanelTarget.IsValid() && bLockPanelSetMode)
+		{
+			CloseLockPanel();
+		}
+
+		// the drone is gone (shot down, out of range of the network): back to the body
+		if (bPilotingDrone && !PilotedDrone.IsValid())
+		{
+			SetPilotedDrone(nullptr);
+		}
+
+		// old scan markers fade out
+		const double Now = GetWorld()->GetTimeSeconds();
+		Markers.RemoveAll([Now](const FVectraMarker& M) { return M.Expires < Now; });
+
+		RefreshMouseMode();
 	}
 
 	// apply recoil smoothly over a few frames instead of snapping the view
@@ -184,6 +254,14 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		// Building
 		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildCycle);
 		EnhancedInputComponent->BindAction(VectraBuildRotateAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildRotate);
+
+		// Characters, locks and teams
+		EnhancedInputComponent->BindAction(VectraTacticalAction, ETriggerEvent::Started, this, &AShooterCharacter::DoTactical);
+		EnhancedInputComponent->BindAction(VectraUltimateAction, ETriggerEvent::Started, this, &AShooterCharacter::DoUltimate);
+		EnhancedInputComponent->BindAction(VectraHeroSelectAction, ETriggerEvent::Started, this, &AShooterCharacter::DoHeroSelect);
+		EnhancedInputComponent->BindAction(VectraLockMenuAction, ETriggerEvent::Started, this, &AShooterCharacter::DoLockMenu);
+		EnhancedInputComponent->BindAction(VectraTeamInviteAction, ETriggerEvent::Started, this, &AShooterCharacter::DoTeamInvite);
+		EnhancedInputComponent->BindAction(VectraMapAction, ETriggerEvent::Started, this, &AShooterCharacter::DoMap);
 	}
 
 }
@@ -202,17 +280,36 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		return 0.0f;
 	}
 
-	// armor and character passives
+	// armor, headshots and character passives
 	Damage = ModifyIncomingDamage(Damage, DamageEvent, DamageCauser);
 	LastDamageTime = GetWorld()->GetTimeSeconds();
+
+	// already down: hits drain the bleed-out pool (100-HP scale)
+	if (bDowned)
+	{
+		DownedHealth -= Damage * 100.0f / MaxHP;
+		if (DownedHealth <= 0.0f)
+		{
+			CurrentHP = 0.0f;
+			Die();
+		}
+		return Damage;
+	}
 
 	// Reduce HP
 	CurrentHP -= Damage;
 
-	// Have we depleted HP?
+	// Have we depleted HP? Players on a team go down first, everyone else dies
 	if (CurrentHP <= 0.0f)
 	{
-		Die();
+		if (ShouldGoDowned())
+		{
+			EnterDowned();
+		}
+		else
+		{
+			Die();
+		}
 	}
 
 	// update the HUD (clients do this in OnRep_CurrentHP)
@@ -233,6 +330,10 @@ void AShooterCharacter::OnRep_CurrentHP()
 		{
 			SetInventoryOpen(false);
 		}
+		bHeroSelectOpen = false;
+		bMapOpen = false;
+		CloseLockPanel();
+		bRespawnRequested = false;
 
 		OnBulletCountUpdated.Broadcast(0, 0);
 		BP_OnDeath();
@@ -250,6 +351,16 @@ void AShooterCharacter::DoAim(float Yaw, float Pitch)
 
 void AShooterCharacter::DoMove(float Right, float Forward)
 {
+	// flying the drone: WASD moves it, the body stays put
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->AddMoveInput(Right, Forward);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -259,6 +370,15 @@ void AShooterCharacter::DoMove(float Right, float Forward)
 
 void AShooterCharacter::DoJumpStart()
 {
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->SetAscending(true);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -268,6 +388,15 @@ void AShooterCharacter::DoJumpStart()
 
 void AShooterCharacter::DoJumpEnd()
 {
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->SetAscending(false);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -277,7 +406,18 @@ void AShooterCharacter::DoJumpEnd()
 
 void AShooterCharacter::DoStartFiring()
 {
-	if (IsDead() || bInventoryOpen)
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead() || IsDowned() || IsAnyWindowOpen())
+	{
+		return;
+	}
+
+	// holding a key lock or code lock: put it on the door / box you're looking at
+	if (TryAttachHeldLock())
 	{
 		return;
 	}
@@ -353,6 +493,11 @@ void AShooterCharacter::ServerStopFiring_Implementation()
 
 void AShooterCharacter::DoSwitchWeapon()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || !Inventory)
 	{
 		return;
@@ -578,9 +723,31 @@ AShooterWeapon* AShooterCharacter::FindWeaponOfType(TSubclassOf<AShooterWeapon> 
 
 void AShooterCharacter::Die()
 {
+	// the body got hit hard: the drone drops and you're back in your body
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+
+	// make sure everyone sees us dead, even when we bled out while downed
+	CurrentHP = FMath::Min(CurrentHP, 0.0f);
+	if (bDowned)
+	{
+		bDowned = false;
+		Reviver = nullptr;
+		ReviveProgress = 0.0f;
+		OnRep_Downed();
+	}
+
 	// drop everything in a loot bag and close any open container
 	StopLooting();
 	SpawnDeathBag();
+
+	// whatever was saved for us is gone with our body
+	if (UVectraSaveSubsystem* Save = GetWorld()->GetSubsystem<UVectraSaveSubsystem>())
+	{
+		Save->ForgetPlayer(UVectraBuildingSubsystem::GetPlayerId(this));
+	}
 
 	if (bInventoryOpen)
 	{
@@ -615,8 +782,74 @@ void AShooterCharacter::Die()
 	bDeathHandled = true;
 	BP_OnDeath();
 
-	// schedule character respawn
-	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, this, &AShooterCharacter::OnRespawn, RespawnTime, false);
+	// players pick where to wake up on the death screen (a sleeping bag or the beach);
+	// with no bags, or for anything that isn't a player, respawn on the timer as before
+	DeathTime = GetWorld()->GetTimeSeconds();
+	bRespawnChosen = false;
+	RespawnOptions.Reset();
+	if (IsPlayerControlled())
+	{
+		AVectraSleepingBag::GetRespawnOptions(GetWorld(), UVectraBuildingSubsystem::GetPlayerId(this), GetActorLocation(), RespawnOptions);
+	}
+
+	if (RespawnOptions.Num() == 0)
+	{
+		BeginRespawn(0);
+	}
+	ForceNetUpdate();
+
+	// the listen-server host doesn't get OnRep_CurrentHP for itself
+	if (IsLocallyControlled())
+	{
+		bHeroSelectOpen = false;
+		bMapOpen = false;
+		CloseLockPanel();
+		bRespawnRequested = false;
+	}
+}
+
+void AShooterCharacter::BeginRespawn(int32 BagId)
+{
+	if (!HasAuthority() || bRespawnChosen)
+	{
+		return;
+	}
+	bRespawnChosen = true;
+
+	if (AShooterPlayerController* PC = Cast<AShooterPlayerController>(GetController()))
+	{
+		PC->SetPendingRespawnBag(BagId);
+	}
+
+	// still wait out the respawn time since death
+	const float Delay = FMath::Max(0.1f, float(DeathTime + RespawnTime - GetWorld()->GetTimeSeconds()));
+	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, this, &AShooterCharacter::OnRespawn, Delay, false);
+}
+
+void AShooterCharacter::RequestRespawn(int32 BagId)
+{
+	if (bRespawnRequested || !IsDead())
+	{
+		return;
+	}
+	bRespawnRequested = true;
+	ServerChooseRespawn(BagId);
+}
+
+void AShooterCharacter::ServerChooseRespawn_Implementation(int32 BagId)
+{
+	if (!IsDead())
+	{
+		return;
+	}
+
+	// only bags we were offered
+	if (BagId != 0 && !RespawnOptions.ContainsByPredicate([BagId](const FVectraRespawnOption& O) { return O.BagId == BagId; }))
+	{
+		BagId = 0;
+	}
+
+	BeginRespawn(BagId);
 }
 
 void AShooterCharacter::OnRespawn()
@@ -661,6 +894,21 @@ void AShooterCharacter::EnsureInventoryInput()
 		VectraBuildRotateAction->ValueType = EInputActionValueType::Boolean;
 	}
 
+	auto MakeAction = [this](UInputAction*& Action, const TCHAR* Name)
+	{
+		if (!Action)
+		{
+			Action = NewObject<UInputAction>(this, Name);
+			Action->ValueType = EInputActionValueType::Boolean;
+		}
+	};
+	MakeAction(VectraTacticalAction, TEXT("IA_Vectra_Tactical"));
+	MakeAction(VectraUltimateAction, TEXT("IA_Vectra_Ultimate"));
+	MakeAction(VectraHeroSelectAction, TEXT("IA_Vectra_HeroSelect"));
+	MakeAction(VectraLockMenuAction, TEXT("IA_Vectra_LockMenu"));
+	MakeAction(VectraTeamInviteAction, TEXT("IA_Vectra_TeamInvite"));
+	MakeAction(VectraMapAction, TEXT("IA_Vectra_Map"));
+
 	if (VectraHotbarActions.Num() == 0)
 	{
 		for (int32 i = 0; i < 6; ++i)
@@ -679,9 +927,15 @@ void AShooterCharacter::EnsureInventoryInput()
 		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::Tab);
 		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::I);
 		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::Gamepad_Special_Right);
-		VectraInventoryContext->MapKey(VectraBuildCycleAction, EKeys::Q);
+		// Q is the tactical ability now; with a building plan in hand it still cycles pieces (see DoTactical)
 		VectraInventoryContext->MapKey(VectraBuildCycleAction, EKeys::RightMouseButton);
 		VectraInventoryContext->MapKey(VectraBuildRotateAction, EKeys::R);
+		VectraInventoryContext->MapKey(VectraTacticalAction, EKeys::Q);
+		VectraInventoryContext->MapKey(VectraUltimateAction, EKeys::Z);
+		VectraInventoryContext->MapKey(VectraHeroSelectAction, EKeys::H);
+		VectraInventoryContext->MapKey(VectraLockMenuAction, EKeys::L);
+		VectraInventoryContext->MapKey(VectraTeamInviteAction, EKeys::T);
+		VectraInventoryContext->MapKey(VectraMapAction, EKeys::M);
 
 		const FKey HotbarKeys[6] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
@@ -761,10 +1015,48 @@ void AShooterCharacter::UpdateInteractFocus()
 
 	const IVectraInteractable* Interactable = Cast<IVectraInteractable>(Target);
 	InteractPromptText = Interactable ? Interactable->GetInteractPrompt() : FText::GetEmpty();
+
+	// a downed player in front of you can be picked up; a sleeping one shows their name
+	FocusedDowned = nullptr;
+	if (!Target && !IsDead() && !IsDowned() && !bInventoryOpen)
+	{
+		const FVector View = GetPawnViewLocation();
+		const FVector Dir = GetBaseAimRotation().Vector();
+		for (TActorIterator<AShooterCharacter> It(GetWorld()); It; ++It)
+		{
+			AShooterCharacter* Other = *It;
+			if (Other == this || Other->IsDead() || !(Other->IsDowned() || Other->IsSleeping()))
+			{
+				continue;
+			}
+
+			const FVector To = Other->GetActorLocation() - View;
+			if (To.SizeSquared() < FMath::Square(260.0f) && FVector::DotProduct(To.GetSafeNormal(), Dir) > 0.6f)
+			{
+				const APlayerState* PS = Other->GetPlayerState();
+				const FString OtherName = PS ? PS->GetPlayerName() : (Other->SleeperName.IsEmpty() ? FString(TEXT("player")) : Other->SleeperName);
+				if (Other->IsDowned())
+				{
+					FocusedDowned = Other;
+					InteractPromptText = FText::FromString(FString::Printf(TEXT("[E] Pick up %s  (stay close)"), *OtherName));
+				}
+				else
+				{
+					InteractPromptText = FText::FromString(FString::Printf(TEXT("Sleeping: %s"), *OtherName));
+				}
+				break;
+			}
+		}
+	}
 }
 
 void AShooterCharacter::DoInteract()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead())
 	{
 		return;
@@ -777,16 +1069,40 @@ void AShooterCharacter::DoInteract()
 		return;
 	}
 
+	if (IsDowned())
+	{
+		return;
+	}
+
 	if (FocusedInteractable.IsValid())
 	{
 		ServerInteract(FocusedInteractable.Get());
+	}
+	else if (FocusedDowned.IsValid())
+	{
+		ServerStartRevive(FocusedDowned.Get());
 	}
 }
 
 void AShooterCharacter::DoToggleInventory()
 {
-	if (IsDead())
+	if (bPilotingDrone)
 	{
+		return;
+	}
+
+	if (IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	// Tab also closes the keypad, the character select and the map
+	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen)
+	{
+		CloseLockPanel();
+		bHeroSelectOpen = false;
+		bMapOpen = false;
+		RefreshMouseMode();
 		return;
 	}
 
@@ -802,32 +1118,16 @@ void AShooterCharacter::SetInventoryOpen(bool bOpen)
 
 	bInventoryOpen = bOpen;
 
-	APlayerController* PC = Cast<APlayerController>(GetController());
-
 	if (bOpen)
 	{
 		// don't keep shooting with the window open
 		DoStopFiring();
-
-		if (PC)
-		{
-			FInputModeGameAndUI Mode;
-			Mode.SetHideCursorDuringCapture(false);
-			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			PC->SetInputMode(Mode);
-			PC->SetShowMouseCursor(true);
-			PC->SetIgnoreLookInput(true);
-		}
 	}
-	else
-	{
-		if (PC)
-		{
-			PC->SetInputMode(FInputModeGameOnly());
-			PC->SetShowMouseCursor(false);
-			PC->SetIgnoreLookInput(false);
-		}
 
+	RefreshMouseMode();
+
+	if (!bOpen)
+	{
 		// closing the window also closes whatever we were looting
 		if (LootingContainer)
 		{
@@ -861,9 +1161,9 @@ void AShooterCharacter::OnRep_LootingContainer()
 	}
 }
 
-void AShooterCharacter::StartLooting(AVectraLootContainer* Container)
+void AShooterCharacter::StartLooting(AActor* Container)
 {
-	if (!HasAuthority() || !Container || IsDead())
+	if (!HasAuthority() || !Container || IsDead() || IsDowned())
 	{
 		return;
 	}
@@ -915,12 +1215,12 @@ bool AShooterCharacter::CanAccessInventory(const UVectraInventoryComponent* InIn
 		return false;
 	}
 
-	if (InInventory == Inventory)
+	if (InInventory == Inventory || InInventory == WearInventory)
 	{
 		return true;
 	}
 
-	return LootingContainer && InInventory == LootingContainer->GetInventory();
+	return LootingContainer && InInventory == GetLootingInventory();
 }
 
 void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* SlotInventory, int32 Index, bool bRightClick)
@@ -936,11 +1236,23 @@ void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* Sl
 		return;
 	}
 
-	UVectraInventoryComponent* ContainerInventory = LootingContainer ? LootingContainer->GetInventory() : nullptr;
+	UVectraInventoryComponent* ContainerInventory = GetLootingInventory();
+
+	// worn armor: click to take it off
+	if (SlotInventory == WearInventory)
+	{
+		ServerUnequipArmor(Index);
+		return;
+	}
 
 	if (SlotInventory == Inventory)
 	{
-		if (ContainerInventory)
+		// armor goes on when you click it (unless you're moving things into a box)
+		if (!ContainerInventory && VectraArmor::Find(SlotInventory->GetSlot(Index).ItemId))
+		{
+			ServerEquipArmor(Index);
+		}
+		else if (ContainerInventory)
 		{
 			// you -> container
 			ServerTransferSlot(Inventory, Index, ContainerInventory);
@@ -1020,7 +1332,7 @@ void AShooterCharacter::ServerDropSlot_Implementation(UVectraInventoryComponent*
 
 void AShooterCharacter::SpawnDeathBag()
 {
-	if (!HasAuthority() || !Inventory || Inventory->IsEmpty())
+	if (!HasAuthority() || !Inventory || (Inventory->IsEmpty() && (!WearInventory || WearInventory->IsEmpty())))
 	{
 		return;
 	}
@@ -1041,7 +1353,15 @@ void AShooterCharacter::SpawnDeathBag()
 	}
 
 	Bag->FinishSpawning(BagTransform);
-	Bag->FillFromStacks(Inventory->GetSlots());
+
+	// everything you carried and wore
+	TArray<FVectraItemStack> Everything = Inventory->GetSlots();
+	if (WearInventory)
+	{
+		Everything.Append(WearInventory->GetSlots());
+		WearInventory->ClearAll();
+	}
+	Bag->FillFromStacks(Everything);
 
 	Inventory->ClearAll();
 }
@@ -1052,7 +1372,12 @@ void AShooterCharacter::SpawnDeathBag()
 
 void AShooterCharacter::DoSelectHotbar(int32 Slot)
 {
-	if (IsDead())
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead() || IsDowned())
 	{
 		return;
 	}
@@ -1106,8 +1431,9 @@ void AShooterCharacter::RefreshEquippedWeapon()
 			continue;
 		}
 
-		const FName ItemId = VectraItems::FindItemForWeaponClass(Weapon->GetClass());
-		if (!ItemId.IsNone() && Inventory->CountItem(ItemId) <= 0)
+		// several gun items share one weapon Blueprint: the weapon knows which item it is
+		const FName ItemId = !Weapon->GetGunItem().IsNone() ? Weapon->GetGunItem() : VectraItems::FindItemForWeaponClass(Weapon->GetClass());
+		if (!ItemId.IsNone() && Inventory->CountItem(ItemId) <= 0 && Weapon != CurrentWeapon)
 		{
 			if (Weapon == CurrentWeapon)
 			{
@@ -1121,14 +1447,16 @@ void AShooterCharacter::RefreshEquippedWeapon()
 
 	// 2) hold whatever gun is in the selected hotbar slot
 	UClass* WantedClass = nullptr;
-	if (SelectedHotbarSlot >= 0 && SelectedHotbarSlot < 6)
+	FName WantedItem = NAME_None;
+	if (SelectedHotbarSlot >= 0 && SelectedHotbarSlot < 6 && !IsDowned())
 	{
-		WantedClass = VectraItems::LoadWeaponClass(Inventory->GetSlot(SelectedHotbarSlot).ItemId);
+		WantedItem = Inventory->GetSlot(SelectedHotbarSlot).ItemId;
+		WantedClass = VectraItems::LoadWeaponClass(WantedItem);
 	}
 
 	if (WantedClass && WantedClass->IsChildOf(AShooterWeapon::StaticClass()))
 	{
-		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot;
+		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot || CurrentWeapon->GetGunItem() != WantedItem;
 		if (!CurrentWeapon || CurrentWeapon->GetClass() != WantedClass)
 		{
 			EquipWeaponClass(WantedClass);
@@ -1140,12 +1468,38 @@ void AShooterCharacter::RefreshEquippedWeapon()
 			GetWorldTimerManager().ClearTimer(ReloadTimer);
 			CurrentWeapon->SetReloading(false);
 			EquippedSlot = SelectedHotbarSlot;
+			CurrentWeapon->ApplyGunStats(WantedItem);   // magazine, fire rate, damage and recoil pattern of this gun
 			CurrentWeapon->SetInventoryAmmo(Inventory->GetSlot(SelectedHotbarSlot).Loaded);
 		}
 	}
 	else if (CurrentWeapon && !VectraItems::FindItemForWeaponClass(CurrentWeapon->GetClass()).IsNone())
 	{
 		HolsterWeapon();
+	}
+
+	// a holstered gun whose item left the inventory goes away now
+	for (int32 i = OwnedWeapons.Num() - 1; i >= 0; --i)
+	{
+		AShooterWeapon* Weapon = OwnedWeapons[i];
+		if (IsValid(Weapon) && Weapon != CurrentWeapon && !Weapon->GetGunItem().IsNone() && Inventory->CountItem(Weapon->GetGunItem()) <= 0 &&
+			!VectraItems::FindItemForWeaponClass(Weapon->GetClass()).IsNone())
+		{
+			// another item may still use this Blueprint: keep it if so
+			bool bStillUsed = false;
+			for (const FVectraItemStack& Stack : Inventory->GetSlots())
+			{
+				if (!Stack.IsEmpty() && VectraItems::LoadWeaponClass(Stack.ItemId) == Weapon->GetClass())
+				{
+					bStillUsed = true;
+					break;
+				}
+			}
+			if (!bStillUsed)
+			{
+				OwnedWeapons.RemoveAt(i);
+				Weapon->Destroy();
+			}
+		}
 	}
 }
 
@@ -1205,6 +1559,11 @@ void AShooterCharacter::HolsterWeapon()
 
 void AShooterCharacter::DoBuildCycle()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (BuildComponent && !bInventoryOpen)
 	{
 		BuildComponent->HandleCycle();
@@ -1213,6 +1572,11 @@ void AShooterCharacter::DoBuildCycle()
 
 void AShooterCharacter::DoBuildRotate()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (bInventoryOpen)
 	{
 		return;
@@ -1233,12 +1597,22 @@ void AShooterCharacter::DoBuildRotate()
 
 static FName GetWeaponAmmo(const AShooterWeapon* Weapon)
 {
-	return Weapon ? VectraItems::GetAmmoItem(VectraItems::FindItemForWeaponClass(Weapon->GetClass())) : NAME_None;
+	if (!Weapon)
+	{
+		return NAME_None;
+	}
+	const FName Item = !Weapon->GetGunItem().IsNone() ? Weapon->GetGunItem() : VectraItems::FindItemForWeaponClass(Weapon->GetClass());
+	return VectraItems::GetAmmoItem(Item);
 }
 
 void AShooterCharacter::DoReload()
 {
-	if (CurrentWeapon && CurrentWeapon->UsesInventoryAmmo() && !CurrentWeapon->IsReloading() && !IsDead())
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (CurrentWeapon && !IsDowned() && CurrentWeapon->UsesInventoryAmmo() && !CurrentWeapon->IsReloading() && !IsDead())
 	{
 		ServerReload();
 	}
@@ -1265,7 +1639,7 @@ void AShooterCharacter::ServerReload_Implementation()
 
 	CurrentWeapon->StopFiring();
 	CurrentWeapon->SetReloading(true);
-	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShooterCharacter::FinishReload, ReloadTime, false);
+	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShooterCharacter::FinishReload, CurrentWeapon->GetReloadTime(), false);
 }
 
 void AShooterCharacter::FinishReload()
@@ -1366,6 +1740,15 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("rifle"), 1);
 	Inventory->AddItem(TEXT("rifle_ammo"), 120);
 	Inventory->AddItem(TEXT("pistol_ammo"), 60);
+	Inventory->AddItem(TEXT("shotgun_shells"), 32);
+	Inventory->AddItem(TEXT("small_box"), 1);
+	Inventory->AddItem(TEXT("sleeping_bag"), 1);
+	Inventory->AddItem(TEXT("code_lock"), 1);
+	Inventory->AddItem(TEXT("key_lock"), 1);
+	Inventory->AddItem(TEXT("bandage"), 3);
+	Inventory->AddItem(TEXT("medical_syringe"), 2);
+	Inventory->AddItem(TEXT("road_sign_vest"), 1);
+	Inventory->AddItem(TEXT("wood_helmet"), 1);
 }
 
 void AShooterCharacter::PossessedBy(AController* NewController)
@@ -1384,6 +1767,28 @@ void AShooterCharacter::PossessedBy(AController* NewController)
 		Inventory->AddItem(UVectraBuildComponent::BuildingPlanItem, 1, 0, 5);
 		Inventory->AddItem(UVectraBuildComponent::HammerItem, 1, 0, 5);
 		Inventory->AddItem(TEXT("rock"), 1, 0, 5);
+	}
+
+	if (NewController && NewController->IsPlayerController())
+	{
+		// the character this player picked lives in the world state (it survives respawns)
+		SyncHeroFromWorldState();
+
+		// back from a disconnect or a server restart: put them where they were, with what they had
+		// (a body that slept in the world already has all of that)
+		UVectraSaveSubsystem* Save = GetWorld()->GetSubsystem<UVectraSaveSubsystem>();
+		if (Save && !bWokeFromSleep)
+		{
+			Save->RestorePlayer(this);
+		}
+		bWokeFromSleep = false;
+
+		// an invite that arrived while dead still shows
+		if (const AVectraWorldState* State = AVectraWorldState::Get(this))
+		{
+			PendingInviteFrom = State->GetPendingInviter(UVectraBuildingSubsystem::GetPlayerId(this));
+			TeamPings = State->GetPingsFor(UVectraBuildingSubsystem::GetPlayerId(this));
+		}
 	}
 }
 
@@ -1473,7 +1878,7 @@ void AShooterCharacter::ServerToggleFurnace_Implementation()
 
 void AShooterCharacter::Heal(float Amount)
 {
-	if (!HasAuthority() || IsDead() || Amount <= 0.0f)
+	if (!HasAuthority() || IsDead() || IsDowned() || Amount <= 0.0f)
 	{
 		return;
 	}
@@ -1510,4 +1915,993 @@ void AShooterCharacter::SetHealthDirect(float Value)
 		CurrentHP = FMath::Clamp(Value, 1.0f, MaxHP);
 		OnDamaged.Broadcast(CurrentHP / MaxHP);
 	}
+}
+
+// =====================================================================================
+//  Vectra: downed / revive
+// =====================================================================================
+
+bool AShooterCharacter::ShouldGoDowned() const
+{
+	// only players on a team get knocked down: solo players have nobody to pick them up
+	if (!IsPlayerControlled() || bDowned)
+	{
+		return false;
+	}
+
+	const AVectraWorldState* World = AVectraWorldState::Get(this);
+	const FVectraTeam* Team = World ? World->FindTeamOf(UVectraBuildingSubsystem::GetPlayerId(this)) : nullptr;
+	return Team && Team->Members.Num() > 1;
+}
+
+void AShooterCharacter::EnterDowned()
+{
+	// the body got hit hard: the drone drops and you're back in your body
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+
+	bDowned = true;
+	DownedHealth = 100.0f;
+	ReviveProgress = 0.0f;
+	Reviver = nullptr;
+	CurrentHP = 1.0f;
+
+	StopLooting();
+	HolsterWeapon();
+	OnRep_Downed();
+	ForceNetUpdate();
+
+	ClientNotice(TEXT("You're down! A teammate can pick you up"));
+}
+
+void AShooterCharacter::OnRep_Downed()
+{
+	if (UVectraMovementComponent* Move = Cast<UVectraMovementComponent>(GetCharacterMovement()))
+	{
+		// crawl: slow and no jumping (the movement component reads this)
+		Move->DownedSpeedCap = bDowned ? 120.0f : 0.0f;
+	}
+
+	if (bDowned && IsLocallyControlled())
+	{
+		DoStopFiring();
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+		CloseLockPanel();
+		bHeroSelectOpen = false;
+		bMapOpen = false;
+	}
+}
+
+void AShooterCharacter::TickDowned(float DeltaSeconds)
+{
+	if (!bDowned || IsDead())
+	{
+		return;
+	}
+
+	AShooterCharacter* Helper = Reviver.Get();
+	const bool bHelping = Helper && !Helper->IsDead() && !Helper->IsDowned() &&
+		FVector::DistSquared(Helper->GetActorLocation(), GetActorLocation()) < FMath::Square(300.0f);
+
+	if (bHelping)
+	{
+		// the bleed-out pauses while someone is picking you up
+		const float ReviveSeconds = 5.0f / FMath::Max(0.1f, UVectraAbilityComponent::GetReviveSpeedMultiplier(Helper));
+		ReviveProgress = FMath::Min(1.0f, ReviveProgress + DeltaSeconds / ReviveSeconds);
+		if (ReviveProgress >= 1.0f)
+		{
+			FinishRevive();
+		}
+		return;
+	}
+
+	// walked away: start over
+	if (Helper || ReviveProgress > 0.0f)
+	{
+		Reviver = nullptr;
+		ReviveProgress = 0.0f;
+	}
+
+	DownedHealth -= DeltaSeconds * (100.0f / 30.0f);
+	if (DownedHealth <= 0.0f)
+	{
+		CurrentHP = 0.0f;
+		Die();
+	}
+}
+
+void AShooterCharacter::FinishRevive()
+{
+	if (AShooterCharacter* Helper = Reviver.Get())
+	{
+		const APlayerState* PS = GetPlayerState();
+		Helper->ClientNotice(FString::Printf(TEXT("You picked up %s"), PS ? *PS->GetPlayerName() : TEXT("your teammate")));
+	}
+
+	bDowned = false;
+	DownedHealth = 0.0f;
+	ReviveProgress = 0.0f;
+	Reviver = nullptr;
+	CurrentHP = MaxHP * 0.3f;
+	OnRep_Downed();
+	OnDamaged.Broadcast(CurrentHP / MaxHP);
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::ServerStartRevive_Implementation(AShooterCharacter* Target)
+{
+	if (!Target || Target == this || !Target->IsDowned() || IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	if (FVector::DistSquared(Target->GetActorLocation(), GetActorLocation()) > FMath::Square(300.0f))
+	{
+		return;
+	}
+
+	// anyone can pick you up, but only teammates are told about you, so in practice it's your team
+	if (!Target->Reviver.IsValid())
+	{
+		Target->Reviver = this;
+		ClientNotice(TEXT("Picking up... stay close"));
+	}
+}
+
+// =====================================================================================
+//  Vectra: armor, headshots, passives
+// =====================================================================================
+
+float AShooterCharacter::ModifyIncomingDamage(float Damage, FDamageEvent const& DamageEvent, AActor* DamageCauser)
+{
+	if (Damage <= 0.0f)
+	{
+		return Damage;
+	}
+
+	const AShooterProjectile* Projectile = Cast<AShooterProjectile>(DamageCauser);
+	const bool bExplosive = Projectile && Projectile->IsExplosive();
+	const bool bBullet = Projectile && !bExplosive;
+	const bool bMelee = !Projectile && DamageCauser && DamageCauser->IsA<AShooterCharacter>();
+
+	// which part of the body got hit (bullets only)
+	int32 Region = 1; // 0 head, 1 chest, 2 legs
+	if (bBullet && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
+	{
+		const FPointDamageEvent& Point = static_cast<const FPointDamageEvent&>(DamageEvent);
+		const FString Bone = Point.HitInfo.BoneName.ToString().ToLower();
+		if (Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck")))
+		{
+			Region = 0;
+		}
+		else if (Bone.Contains(TEXT("thigh")) || Bone.Contains(TEXT("calf")) || Bone.Contains(TEXT("foot")) || Bone.Contains(TEXT("ball")))
+		{
+			Region = 2;
+		}
+		else if (Bone.IsEmpty())
+		{
+			// capsule hit: guess from height
+			const float Z = Point.HitInfo.ImpactPoint.Z - GetActorLocation().Z;
+			const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			Region = Z > Half * 0.7f ? 0 : (Z < -Half * 0.2f ? 2 : 1);
+		}
+	}
+
+	// headshots hurt twice as much
+	if (bBullet && Region == 0)
+	{
+		Damage *= 2.0f;
+	}
+
+	// armor: every worn piece that covers this hit chips in
+	float Reduction = 0.0f;
+	if (WearInventory)
+	{
+		for (int32 i = 0; i < WearInventory->GetSlots().Num(); ++i)
+		{
+			const FVectraArmorStats* Armor = VectraArmor::Find(WearInventory->GetSlot(i).ItemId);
+			if (!Armor)
+			{
+				continue;
+			}
+
+			if (bExplosive)
+			{
+				Reduction += Armor->ExplosionReduction / 3.0f;
+			}
+			else if (bMelee)
+			{
+				Reduction += Armor->MeleeReduction / 3.0f;
+			}
+			else if (bBullet)
+			{
+				const bool bCovers = Armor->HeadOnly ? Region == 0 : Armor->WearSlot == Region;
+				if (bCovers)
+				{
+					Reduction += Armor->BulletReduction;
+				}
+			}
+			else
+			{
+				Reduction += Armor->BulletReduction / 3.0f;
+			}
+		}
+	}
+	Damage *= 1.0f - FMath::Clamp(Reduction, 0.0f, 0.8f);
+
+	// Bulwark takes less from explosions
+	if (bExplosive)
+	{
+		Damage *= UVectraAbilityComponent::GetExplosionDamageMultiplier(this);
+	}
+
+	return Damage;
+}
+
+void AShooterCharacter::ServerEquipArmor_Implementation(int32 Index)
+{
+	if (IsDead() || IsDowned() || !Inventory || !WearInventory)
+	{
+		return;
+	}
+
+	FVectraItemStack Stack = Inventory->GetSlot(Index);
+	const FVectraArmorStats* Armor = VectraArmor::Find(Stack.ItemId);
+	if (!Armor || !WearInventory->IsValidSlot(Armor->WearSlot))
+	{
+		return;
+	}
+
+	// swap with whatever is already worn there
+	FVectraItemStack Worn = WearInventory->GetSlot(Armor->WearSlot);
+	FVectraItemStack One(Stack.ItemId, 1);
+	WearInventory->SetSlot(Armor->WearSlot, One);
+
+	Stack.Quantity -= 1;
+	if (Stack.Quantity <= 0)
+	{
+		Stack.Clear();
+	}
+	Inventory->SetSlot(Index, Stack);
+
+	if (!Worn.IsEmpty())
+	{
+		const int32 Left = Inventory->AddItem(Worn.ItemId, Worn.Quantity);
+		if (Left > 0)
+		{
+			DropItemAtFeet(Worn.ItemId, Left);
+		}
+	}
+}
+
+void AShooterCharacter::ServerUnequipArmor_Implementation(int32 WearIndex)
+{
+	if (IsDead() || !Inventory || !WearInventory || !WearInventory->IsValidSlot(WearIndex))
+	{
+		return;
+	}
+
+	const FVectraItemStack Worn = WearInventory->GetSlot(WearIndex);
+	if (Worn.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 Left = Inventory->AddItem(Worn.ItemId, Worn.Quantity);
+	if (Left >= Worn.Quantity)
+	{
+		ClientNotice(TEXT("Inventory full"));
+		return;
+	}
+
+	FVectraItemStack Rest = Worn;
+	Rest.Quantity = Left;
+	if (Left <= 0)
+	{
+		Rest.Clear();
+	}
+	WearInventory->SetSlot(WearIndex, Rest);
+}
+
+// =====================================================================================
+//  Vectra: locks
+// =====================================================================================
+
+AActor* AShooterCharacter::TraceForLockable(float Distance) const
+{
+	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+	const FVector End = Start + GetBaseAimRotation().Vector() * Distance;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraLockTrace), false, this);
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) && Cast<IVectraLockable>(Hit.GetActor()))
+	{
+		return Hit.GetActor();
+	}
+	return nullptr;
+}
+
+bool AShooterCharacter::TryAttachHeldLock()
+{
+	if (!Inventory || SelectedHotbarSlot < 0)
+	{
+		return false;
+	}
+
+	const FName Held = Inventory->GetSlot(SelectedHotbarSlot).ItemId;
+	if (Held != TEXT("key_lock") && Held != TEXT("code_lock"))
+	{
+		return false;
+	}
+
+	if (AActor* Target = TraceForLockable(300.0f))
+	{
+		ServerLockAction(Target, VectraLocks::Attach, FString());
+	}
+	else
+	{
+		ClientNotice_Implementation(TEXT("Look at a door or a storage box to put the lock on"));
+	}
+	return true;
+}
+
+void AShooterCharacter::DoLockMenu()
+{
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	if (LockPanelTarget.IsValid())
+	{
+		CloseLockPanel();
+		return;
+	}
+
+	AActor* Target = TraceForLockable(300.0f);
+	const IVectraLockable* Lockable = Cast<IVectraLockable>(Target);
+	if (!Lockable || Lockable->GetLockVisual() == 0)
+	{
+		ClientNotice_Implementation(TEXT("Look at a door or box with a lock on it"));
+		return;
+	}
+
+	OpenLockPanel(Target, false);
+}
+
+void AShooterCharacter::OpenLockPanel(AActor* Target, bool bSetCode)
+{
+	if (!Target || IsDead())
+	{
+		return;
+	}
+
+	if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+	bHeroSelectOpen = false;
+	bMapOpen = false;
+	DoStopFiring();
+
+	LockPanelTarget = Target;
+	bLockPanelSetMode = bSetCode;
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::CloseLockPanel()
+{
+	LockPanelTarget = nullptr;
+	bLockPanelSetMode = false;
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::ClientOpenLockPanel_Implementation(AActor* Target, bool bSetCode)
+{
+	OpenLockPanel(Target, bSetCode);
+}
+
+void AShooterCharacter::ServerLockAction_Implementation(AActor* Target, uint8 Action, const FString& Code)
+{
+	if (IsDowned())
+	{
+		return;
+	}
+	VectraLocks::HandleAction(Target, this, Action, Code.Left(8));
+}
+
+// =====================================================================================
+//  Vectra: teams
+// =====================================================================================
+
+void AShooterCharacter::DoTeamInvite()
+{
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	// the player you're looking at, within 5 m
+	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+	const FVector End = Start + GetBaseAimRotation().Vector() * 500.0f;
+
+	FCollisionObjectQueryParams Objects(ECC_Pawn);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraInviteTrace), false, this);
+	FHitResult Hit;
+	AShooterCharacter* Target = nullptr;
+	if (GetWorld()->SweepSingleByObjectType(Hit, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(20.0f), Params))
+	{
+		Target = Cast<AShooterCharacter>(Hit.GetActor());
+	}
+
+	if (!Target || Target->IsDead() || !Target->IsPlayerControlled())
+	{
+		ClientNotice_Implementation(TEXT("Look at a player (within 5 m) and press T to invite them"));
+		return;
+	}
+
+	ServerTeamInvite(Target);
+}
+
+void AShooterCharacter::ServerTeamInvite_Implementation(AShooterCharacter* Target)
+{
+	if (!Target || IsDead() || FVector::DistSquared(Target->GetActorLocation(), GetActorLocation()) > FMath::Square(700.0f))
+	{
+		return;
+	}
+
+	if (AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		FString Message;
+		World->Invite(this, Target, Message);
+		if (!Message.IsEmpty())
+		{
+			ClientNotice(Message);
+		}
+	}
+}
+
+void AShooterCharacter::ServerTeamAccept_Implementation()
+{
+	if (AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		FString Message;
+		World->AcceptInvite(this, Message);
+		if (!Message.IsEmpty())
+		{
+			ClientNotice(Message);
+		}
+	}
+}
+
+void AShooterCharacter::ServerTeamDecline_Implementation()
+{
+	if (AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		World->DeclineInvite(this);
+	}
+}
+
+void AShooterCharacter::ServerTeamLeave_Implementation()
+{
+	if (AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		World->LeaveTeam(this);
+	}
+}
+
+void AShooterCharacter::ServerCupboardAction_Implementation(uint8 Action)
+{
+	AVectraBuildingPiece* Cupboard = Cast<AVectraBuildingPiece>(LootingContainer);
+	UVectraBuildingSubsystem* Buildings = GetWorld()->GetSubsystem<UVectraBuildingSubsystem>();
+	if (!Cupboard || !Buildings || IsDead())
+	{
+		return;
+	}
+
+	const FString Id = UVectraBuildingSubsystem::GetPlayerId(this);
+	if (!Buildings->IsAuthorizedOnCupboard(Cupboard, Id))
+	{
+		return;
+	}
+
+	if (Action == 0)
+	{
+		Cupboard->SetAuthorized(Id, false);
+		ClientNotice(TEXT("You took yourself off the tool cupboard"));
+		StopLooting();
+	}
+	else if (Action == 1)
+	{
+		Cupboard->ClearAuthorized();
+		ClientNotice(TEXT("Tool cupboard list cleared"));
+		StopLooting();
+	}
+}
+
+// =====================================================================================
+//  Vectra: characters and abilities
+// =====================================================================================
+
+void AShooterCharacter::DoTactical()
+{
+	UE_LOG(LogVectra, Log, TEXT("Input: Q (dead %d, downed %d, window %d, drone %d)"), (int32)IsDead(), (int32)IsDowned(), (int32)IsAnyWindowOpen(), (int32)bPilotingDrone);
+
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead() || IsDowned() || IsAnyWindowOpen())
+	{
+		return;
+	}
+
+	if (AbilityComponent)
+	{
+		if (AbilityComponent->GetHero() == VectraHeroes::None)
+		{
+			ClientNotice_Implementation(TEXT("Pick a character first"));
+			SetHeroSelectOpen(true);
+			return;
+		}
+		AbilityComponent->UseTactical();
+	}
+}
+
+void AShooterCharacter::DoUltimate()
+{
+	UE_LOG(LogVectra, Log, TEXT("Input: Z (dead %d, downed %d, window %d, drone %d)"), (int32)IsDead(), (int32)IsDowned(), (int32)IsAnyWindowOpen(), (int32)bPilotingDrone);
+
+	// Z again while flying the drone: back to your body
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->RequestExit();
+		}
+		return;
+	}
+
+	if (IsDead() || IsDowned() || IsAnyWindowOpen() || !AbilityComponent)
+	{
+		return;
+	}
+
+	if (AbilityComponent->GetHero() == VectraHeroes::None)
+	{
+		ClientNotice_Implementation(TEXT("Pick a character first"));
+		SetHeroSelectOpen(true);
+		return;
+	}
+	AbilityComponent->UseUltimate();
+}
+
+void AShooterCharacter::DoHeroSelect()
+{
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
+	if (IsDead())
+	{
+		return;
+	}
+	SetHeroSelectOpen(!bHeroSelectOpen);
+}
+
+void AShooterCharacter::SetHeroSelectOpen(bool bOpen)
+{
+	if (bOpen)
+	{
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+		CloseLockPanel();
+		DoStopFiring();
+	}
+	bHeroSelectOpen = bOpen;
+	if (bOpen)
+	{
+		bMapOpen = false;
+	}
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::DoMap()
+{
+	if (bPilotingDrone || IsDead())
+	{
+		return;
+	}
+	SetMapOpen(!bMapOpen);
+}
+
+void AShooterCharacter::SetMapOpen(bool bOpen)
+{
+	if (bOpen)
+	{
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+		CloseLockPanel();
+		bHeroSelectOpen = false;
+		DoStopFiring();
+	}
+	bMapOpen = bOpen;
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::SetTeamPings(const TArray<FVectraMapPing>& InPings)
+{
+	if (HasAuthority())
+	{
+		TeamPings = InPings;
+	}
+}
+
+void AShooterCharacter::ServerAddPing_Implementation(FVector_NetQuantize Location, uint8 Kind)
+{
+	if (AVectraWorldState* State = AVectraWorldState::Get(this))
+	{
+		State->AddPing(this, Location, Kind);
+	}
+}
+
+void AShooterCharacter::ServerRemovePing_Implementation(int32 PingId)
+{
+	if (AVectraWorldState* State = AVectraWorldState::Get(this))
+	{
+		State->RemovePing(this, PingId);
+	}
+}
+
+void AShooterCharacter::ServerPickHero_Implementation(uint8 Hero)
+{
+	if (IsDead() || IsDowned())
+	{
+		return;
+	}
+
+	if (AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		FString Message;
+		World->SetHero(UVectraBuildingSubsystem::GetPlayerId(this), Hero, Message);
+		if (!Message.IsEmpty())
+		{
+			ClientNotice(Message);
+		}
+	}
+}
+
+void AShooterCharacter::SyncHeroFromWorldState()
+{
+	if (!HasAuthority() || !AbilityComponent)
+	{
+		return;
+	}
+
+	if (const AVectraWorldState* World = AVectraWorldState::Get(this))
+	{
+		const uint8 Hero = World->GetHero(UVectraBuildingSubsystem::GetPlayerId(this));
+		if (Hero != AbilityComponent->GetHero())
+		{
+			AbilityComponent->SetHero(Hero);
+		}
+	}
+}
+
+void AShooterCharacter::ClientShowMarkers_Implementation(const TArray<FVector_NetQuantize>& Locations, uint8 Kind, float Duration)
+{
+	const double Expires = GetWorld()->GetTimeSeconds() + Duration;
+	for (const FVector_NetQuantize& Location : Locations)
+	{
+		FVectraMarker Marker;
+		Marker.Location = Location;
+		Marker.Kind = Kind;
+		Marker.Expires = Expires;
+		Markers.Add(Marker);
+	}
+
+	// keep the list small
+	if (Markers.Num() > 64)
+	{
+		Markers.RemoveAt(0, Markers.Num() - 64);
+	}
+}
+
+void AShooterCharacter::GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) const
+{
+	Out.Reset();
+	for (const FVectraMarker& Marker : Markers)
+	{
+		Out.Emplace(Marker.Location, Marker.Kind);
+	}
+}
+
+// =====================================================================================
+//  Vectra: windows and the mouse
+// =====================================================================================
+
+bool AShooterCharacter::IsAnyWindowOpen() const
+{
+	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || LockPanelTarget.IsValid())
+	{
+		return true;
+	}
+
+	// the death screen, while we still have to pick where to wake up
+	return IsDead() && RespawnOptions.Num() > 0 && !bRespawnRequested;
+}
+
+void AShooterCharacter::RefreshMouseMode()
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC)
+	{
+		return;
+	}
+
+	const bool bWantUI = IsAnyWindowOpen();
+	if (bWantUI == bMouseModeUI)
+	{
+		return;
+	}
+	bMouseModeUI = bWantUI;
+
+	PC->SetShowMouseCursor(bWantUI);
+	if (bWantUI)
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+		PC->SetIgnoreLookInput(true);
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->ResetIgnoreLookInput();
+	}
+}
+
+AVectraLootContainer* AShooterCharacter::GetLootingContainer() const
+{
+	return Cast<AVectraLootContainer>(LootingContainer);
+}
+
+UVectraInventoryComponent* AShooterCharacter::GetLootingInventory() const
+{
+	if (!LootingContainer)
+	{
+		return nullptr;
+	}
+
+	if (const AVectraLootContainer* Container = Cast<AVectraLootContainer>(LootingContainer))
+	{
+		return Container->GetInventory();
+	}
+
+	if (const AVectraBuildingPiece* Piece = Cast<AVectraBuildingPiece>(LootingContainer))
+	{
+		return Piece->GetUpkeepInventory();
+	}
+
+	return LootingContainer->FindComponentByClass<UVectraInventoryComponent>();
+}
+
+FText AShooterCharacter::GetLootingTitle() const
+{
+	if (!LootingContainer)
+	{
+		return FText::GetEmpty();
+	}
+
+	if (const AVectraBuildingPiece* Piece = Cast<AVectraBuildingPiece>(LootingContainer))
+	{
+		if (UVectraBuildingSubsystem* Buildings = GetWorld()->GetSubsystem<UVectraBuildingSubsystem>())
+		{
+			return FText::FromString(FString::Printf(TEXT("TOOL CUPBOARD\n%s"), *Buildings->DescribeUpkeep(Piece->BuildingId)));
+		}
+		return FText::FromString(TEXT("TOOL CUPBOARD"));
+	}
+
+	if (const AVectraLootContainer* Container = Cast<AVectraLootContainer>(LootingContainer))
+	{
+		return Container->GetContainerTitle();
+	}
+
+	return FText::FromString(TEXT("CONTAINER"));
+}
+
+// =====================================================================================
+//  Vectra: Warden's recon drone, dev cheats
+// =====================================================================================
+
+void AShooterCharacter::SetPilotedDrone(AVectraReconDrone* Drone)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+
+	if (Drone)
+	{
+		if (bPilotingDrone && PilotedDrone.Get() == Drone)
+		{
+			return;
+		}
+
+		PilotedDrone = Drone;
+		bPilotingDrone = true;
+
+		// the body stops turning with the mouse; the mouse now steers the drone
+		bUseControllerRotationYaw = false;
+		if (PC)
+		{
+			PrePilotRotation = PC->GetControlRotation();
+			// the server's view target also decides what gets sent to this player, so set it there too
+			PC->SetViewTargetWithBlend(Drone, 0.25f);
+		}
+
+		if (IsLocallyControlled())
+		{
+			DoStopFiring();
+			if (bInventoryOpen)
+			{
+				SetInventoryOpen(false);
+			}
+			CloseLockPanel();
+			bHeroSelectOpen = false;
+			bMapOpen = false;
+		}
+		if (HasAuthority())
+		{
+			StopLooting();
+		}
+		return;
+	}
+
+	if (!bPilotingDrone)
+	{
+		return;
+	}
+
+	bPilotingDrone = false;
+	PilotedDrone = nullptr;
+	bUseControllerRotationYaw = true;
+
+	if (PC)
+	{
+		if (IsLocallyControlled())
+		{
+			// look the way you were looking before you took off
+			PC->SetControlRotation(PrePilotRotation);
+		}
+		PC->SetViewTargetWithBlend(this, 0.25f);
+	}
+}
+
+void AShooterCharacter::VectraHero(int32 Hero)
+{
+	if (!VectraHeroes::IsValid(static_cast<uint8>(Hero)))
+	{
+		ClientNotice_Implementation(TEXT("VectraHero 1 Vex, 2 Warden, 3 Bulwark, 4 Patch, 5 Forge"));
+		return;
+	}
+	ServerPickHero(static_cast<uint8>(Hero));
+}
+
+void AShooterCharacter::VectraCooldowns()
+{
+	ServerDevResetCooldowns();
+}
+
+void AShooterCharacter::ServerDevResetCooldowns_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AbilityComponent)
+	{
+		AbilityComponent->DevResetCooldowns();
+		ClientNotice(TEXT("Abilities ready"));
+	}
+#endif
+}
+
+// =====================================================================================
+//  Vectra: sleepers
+// =====================================================================================
+
+void AShooterCharacter::EnterSleep(const FString& InPlayerId, const FString& InPlayerName)
+{
+	if (!HasAuthority() || IsDead())
+	{
+		return;
+	}
+
+	SleeperId = InPlayerId;
+	SleeperName = InPlayerName;
+	bSleeping = true;
+	bGaveStarterKit = true;   // waking up doesn't hand out a second kit
+
+	// let go of anything that needs a player
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+	StopLooting();
+
+	// no controller from here on: keep the body falling/landing, and lie low until the art is in
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->bRunPhysicsWithNoController = true;
+		Move->StopMovementImmediately();
+	}
+	Crouch();
+
+	OnRep_Sleeping();
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::WakeUp()
+{
+	if (!HasAuthority() || !bSleeping)
+	{
+		return;
+	}
+
+	bSleeping = false;
+	bWokeFromSleep = true;
+	SleeperId.Reset();
+	SleeperName.Reset();
+	UnCrouch();
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->bRunPhysicsWithNoController = false;
+	}
+
+	OnRep_Sleeping();
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::OnRep_Sleeping()
+{
+	BP_OnSleepingChanged(bSleeping);
+}
+
+AShooterCharacter* AShooterCharacter::FindSleeper(const UWorld* World, const FString& PlayerId)
+{
+	if (!World || PlayerId.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
+	{
+		if (It->bSleeping && !It->IsDead() && !It->IsActorBeingDestroyed() && It->SleeperId == PlayerId)
+		{
+			return *It;
+		}
+	}
+	return nullptr;
 }

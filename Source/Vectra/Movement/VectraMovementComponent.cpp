@@ -149,6 +149,11 @@ bool UVectraMovementComponent::IsSprinting() const
 
 float UVectraMovementComponent::GetMaxSpeed() const
 {
+	if (DownedSpeedCap > 0.f)
+	{
+		return DownedSpeedCap;
+	}
+
 	if (IsSliding())
 	{
 		return SlideMaxSpeed;
@@ -191,7 +196,7 @@ bool UVectraMovementComponent::CanCrouchInCurrentState() const
 bool UVectraMovementComponent::CanAttemptJump() const
 {
 	// the engine blocks jumping while crouch is held; Apex doesn't (slide-jump, crouch-jump)
-	return IsJumpAllowed() && (IsMovingOnGround() || IsFalling());
+	return DownedSpeedCap <= 0.f && IsJumpAllowed() && (IsMovingOnGround() || IsFalling());
 }
 
 // =====================================================================================

@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Building/VectraBuildingTypes.h"
 #include "Inventory/VectraInteractable.h"
+#include "Building/VectraLock.h"
 #include "VectraBuildingPiece.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -13,6 +14,7 @@ class UStaticMeshComponent;
 class USceneComponent;
 class UMaterialInstanceDynamic;
 class UBoxComponent;
+class UVectraInventoryComponent;
 
 /**
  *  A building piece. Spawned by the server, replicated to everyone.
@@ -20,7 +22,7 @@ class UBoxComponent;
  *  Doors open and close with the interact key; the tool cupboard authorizes you with it.
  */
 UCLASS()
-class VECTRA_API AVectraBuildingPiece : public AActor, public IVectraInteractable
+class VECTRA_API AVectraBuildingPiece : public AActor, public IVectraInteractable, public IVectraLockable
 {
 	GENERATED_BODY()
 
@@ -86,6 +88,28 @@ public:
 	/** Server: adds or removes a player from the cupboard */
 	void SetAuthorized(const FString& PlayerId, bool bAuthorized);
 
+	/** Server: clears everyone off the cupboard */
+	void ClearAuthorized();
+
+	/** Tool cupboard: the upkeep resources (24 slots). Other pieces have an unused one */
+	UVectraInventoryComponent* GetUpkeepInventory() const { return PieceType == EVectraPieceType::ToolCupboard ? UpkeepInventory : nullptr; }
+
+	/** Server: upkeep wasn't paid, lose some health */
+	void ApplyDecay(float Amount);
+
+	/** Server: health straight from a save */
+	void SetHealthDirect(float NewHealth);
+
+	/** Server: door state from a save */
+	void SetDoorOpen(bool bOpen);
+
+	//~ IVectraLockable (doors)
+	virtual FVectraLockState& GetLockState() override { return Lock; }
+	virtual const FVectraLockState& GetLockStateConst() const override { return Lock; }
+	virtual void OnLockChanged() override;
+	virtual bool CanAttachLock(const AShooterCharacter* User, FString& OutReason) const override;
+	virtual uint8 GetLockVisual() const override { return LockVisual; }
+
 	/** Fills a component with this piece type's grey-box boxes (also used by the placement preview) */
 	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type);
 
@@ -107,6 +131,22 @@ protected:
 
 	UFUNCTION()
 	void OnRep_DoorOpen();
+
+	UFUNCTION()
+	void OnRep_LockVisual();
+
+	/** 0 none, 1 key lock, 2 code lock open, 3 code lock locked (see VectraLocks::GetVisual) */
+	UPROPERTY(ReplicatedUsing=OnRep_LockVisual)
+	uint8 LockVisual = 0;
+
+	/** Server only: the code never leaves the server */
+	FVectraLockState Lock;
+
+	UPROPERTY(Transient)
+	UStaticMeshComponent* LockMesh;
+
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	UVectraInventoryComponent* UpkeepInventory;
 
 	void RebuildVisuals();
 	void ApplyDoorState();

@@ -13,13 +13,18 @@
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceSubsystem.h"
 #include "EngineUtils.h"
+#include "ShooterCharacter.h"
+#include "Building/VectraBuildingSubsystem.h"
 
 void AShooterGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// the Shooter template's "0 | 0" team score sits where the compass is, and Vectra has no
+	// team scores: only shown if bShowTemplateScore is ticked on the game mode
 	// create the UI for the host's own player (there is none on a dedicated server)
-	if (APlayerController* HostPlayer = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	APlayerController* HostPlayer = bShowTemplateScore ? UGameplayStatics::GetPlayerController(GetWorld(), 0) : nullptr;
+	if (HostPlayer)
 	{
 		if (HostPlayer->IsLocalController())
 		{
@@ -40,6 +45,26 @@ void AShooterGameMode::BeginPlay()
 	{
 		Resources->SpawnInitialNodes();
 	}
+}
+
+void AShooterGameMode::RestartPlayer(AController* NewPlayer)
+{
+	if (NewPlayer && !NewPlayer->GetPawn() && NewPlayer->PlayerState)
+	{
+		const FString Id = UVectraBuildingSubsystem::GetPlayerIdFromState(NewPlayer->PlayerState);
+		if (AShooterCharacter* Sleeper = AShooterCharacter::FindSleeper(GetWorld(), Id))
+		{
+			Sleeper->WakeUp();
+			NewPlayer->SetControlRotation(FRotator(0.f, Sleeper->GetActorRotation().Yaw, 0.f));
+			NewPlayer->Possess(Sleeper);
+			if (NewPlayer->GetPawn() == Sleeper)
+			{
+				return;
+			}
+		}
+	}
+
+	Super::RestartPlayer(NewPlayer);
 }
 
 void AShooterGameMode::SpawnInitialLoot()

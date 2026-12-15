@@ -131,6 +131,15 @@ namespace VectraBuild
 	/** Item and amount to upgrade a piece to the given grade */
 	VECTRA_API void GetUpgradeCost(EVectraPieceType Type, EVectraBuildGrade ToGrade, FName& OutItem, int32& OutAmount);
 
+	/**
+	 *  Upkeep a piece costs per day from the tool cupboard: 10% of what it took to build it to its grade.
+	 *  Returns false for pieces that cost nothing (twig, the cupboard itself).
+	 */
+	VECTRA_API bool GetUpkeepPerDay(EVectraPieceType Type, EVectraBuildGrade Grade, FName& OutItem, float& OutPerDay);
+
+	/** Hours a piece at full health lasts once upkeep stops (Rust: twig 1h ... armored 12h) */
+	VECTRA_API float GetDecayHours(EVectraBuildGrade Grade);
+
 	/** Doors and tool cupboards can't be upgraded */
 	VECTRA_API bool CanUpgrade(EVectraPieceType Type);
 

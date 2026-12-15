@@ -15,6 +15,12 @@ AVectraLootContainer::AVectraLootContainer()
 	bReplicates = true;
 	SetReplicatingMovement(false);
 
+	// 300 players: only people nearby hear about crates, and only a few times a second
+	// (an inventory change forces an update, so looting still feels instant)
+	SetNetCullDistanceSquared(FMath::Square(20000.f));
+	SetNetUpdateFrequency(4.f);
+	SetMinNetUpdateFrequency(1.f);
+
 	// placeholder box until we have crate meshes
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	RootComponent = Mesh;
@@ -49,9 +55,10 @@ void AVectraLootContainer::BeginPlay()
 	// size the inventory before its own BeginPlay runs (inside Super::BeginPlay)
 	switch (ContainerType)
 	{
-	case EVectraContainerType::DeathBag:      Inventory->NumSlots = 36; break;
+	case EVectraContainerType::DeathBag:      Inventory->NumSlots = 42; break;   // backpack + hotbar + 3 worn
 	case EVectraContainerType::MilitaryCrate: Inventory->NumSlots = 12; break;
 	case EVectraContainerType::Furnace:       Inventory->NumSlots = 6; bDestroyWhenEmpty = false; break;
+	case EVectraContainerType::Storage:       bDestroyWhenEmpty = false; break;   // size set by the box itself
 	default:                                  Inventory->NumSlots = 12; break;
 	}
 
@@ -70,7 +77,7 @@ void AVectraLootContainer::BeginPlay()
 				SetLifeSpan(DeathBagLifetime);
 			}
 		}
-		else if (ContainerType != EVectraContainerType::Furnace)
+		else if (ContainerType != EVectraContainerType::Furnace && ContainerType != EVectraContainerType::Storage)
 		{
 			ApplyDefaultLootTable();
 			RollLoot();
@@ -183,12 +190,29 @@ void AVectraLootContainer::FillFromStacks(const TArray<FVectraItemStack>& Stacks
 		return;
 	}
 
+	int32 NextFree = 0;
 	for (const FVectraItemStack& Stack : Stacks)
 	{
-		if (!Stack.IsEmpty())
+		if (Stack.IsEmpty())
 		{
-			Inventory->AddItem(Stack.ItemId, Stack.Quantity);
+			continue;
 		}
+
+		// single items (guns, keys) keep their extra data (rounds loaded, which door the key opens)
+		if (VectraItems::GetMaxStack(Stack.ItemId) == 1)
+		{
+			while (NextFree < Inventory->GetSlots().Num() && !Inventory->GetSlot(NextFree).IsEmpty())
+			{
+				++NextFree;
+			}
+			if (NextFree < Inventory->GetSlots().Num())
+			{
+				Inventory->SetSlot(NextFree, Stack);
+				continue;
+			}
+		}
+
+		Inventory->AddItem(Stack.ItemId, Stack.Quantity);
 	}
 
 	bWasFilled = true;
@@ -196,6 +220,7 @@ void AVectraLootContainer::FillFromStacks(const TArray<FVectraItemStack>& Stacks
 
 void AVectraLootContainer::HandleInventoryChanged()
 {
+	ForceNetUpdate();
 	if (bWasFilled && bDestroyWhenEmpty && Inventory->IsEmpty())
 	{
 		// short delay so whoever emptied it finishes their transfer first

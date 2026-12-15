@@ -17,6 +17,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Combat/VectraGunTypes.h"
 
 AShooterWeapon::AShooterWeapon()
 {
@@ -68,10 +69,45 @@ void AShooterWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(AShooterWeapon, CurrentBullets, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterWeapon, bUsesInventoryAmmo, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterWeapon, bReloading, COND_OwnerOnly);
+	DOREPLIFETIME(AShooterWeapon, GunItem);
 }
 
 void AShooterWeapon::OnRep_CurrentBullets()
 {
+	if (WeaponOwner)
+	{
+		WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+	}
+}
+
+void AShooterWeapon::ApplyGunStats(FName Item)
+{
+	GunItem = Item;
+
+	const FVectraGunStats* Stats = VectraGuns::Find(Item);
+	if (!Stats)
+	{
+		return;
+	}
+
+	MagazineSize = Stats->MagazineSize;
+	RefireRate = Stats->RefireRate;
+	bFullAuto = Stats->bFullAuto;
+	ShotDamage = Stats->Damage;
+	Pellets = FMath::Max(1, Stats->Pellets);
+	PelletSpreadDeg = Stats->PelletSpreadDeg;
+	ReloadTime = Stats->ReloadTime;
+	RecoilScale = Stats->RecoilScale;
+	RecoilLoopLength = FMath::Max(1, Stats->RecoilLoop);
+	RecoilPattern = Stats->Recoil;
+	RecoilShotIndex = 0;
+
+	CurrentBullets = FMath::Min(CurrentBullets, MagazineSize);
+}
+
+void AShooterWeapon::OnRep_GunItem()
+{
+	ApplyGunStats(GunItem);
 	if (WeaponOwner)
 	{
 		WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
@@ -274,20 +310,30 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 	const bool bIsHeldLocally = PawnOwner && PawnOwner->IsLocallyControlled();
 
 	// only the server spawns the real projectile; it replicates to everyone
-	if (HasAuthority())
+	if (HasAuthority() && ProjectileClass)
 	{
-		const FTransform ProjectileTransform = CalculateProjectileSpawnTransform(TargetLocation);
+		const FTransform BaseTransform = CalculateProjectileSpawnTransform(TargetLocation);
 
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SpawnParams.TransformScaleMethod = ESpawnActorScaleMethod::OverrideRootScale;
-		SpawnParams.Owner = GetOwner();
-		SpawnParams.Instigator = PawnOwner;
+		// shotguns fire several pellets in a fixed pattern (no random spread anywhere)
+		for (int32 Pellet = 0; Pellet < Pellets; ++Pellet)
+		{
+			const FVector2D Offset = VectraGuns::GetPelletOffset(Pellet, Pellets, PelletSpreadDeg);
+			const FRotator Aim = BaseTransform.Rotator() + FRotator(Offset.Y, Offset.X, 0.0f);
+			const FTransform ProjectileTransform(Aim, BaseTransform.GetLocation(), FVector::OneVector);
 
-		GetWorld()->SpawnActor<AShooterProjectile>(ProjectileClass, ProjectileTransform, SpawnParams);
+			AShooterProjectile* Projectile = GetWorld()->SpawnActorDeferred<AShooterProjectile>(ProjectileClass, ProjectileTransform, GetOwner(), PawnOwner,
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn, ESpawnActorScaleMethod::OverrideRootScale);
+			if (Projectile)
+			{
+				if (ShotDamage > 0.0f)
+				{
+					Projectile->SetDamageOverride(ShotDamage);
+				}
+				Projectile->FinishSpawning(ProjectileTransform);
+			}
+		}
 	}
 
-	// the recoil step is taken on every machine running this loop, so the pattern stays in step
 	const FVector2D Kick = ConsumeRecoilKick();
 
 	// feedback for the player holding the gun

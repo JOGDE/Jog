@@ -8,6 +8,17 @@
 #include "Crafting/VectraCraftingComponent.h"
 #include "Crafting/VectraCraftingTypes.h"
 #include "Crafting/VectraFurnace.h"
+#include "Crafting/VectraSleepingBag.h"
+#include "Survival/VectraSurvivalComponent.h"
+#include "Combat/VectraAbilityComponent.h"
+#include "Combat/VectraHeroTypes.h"
+#include "Building/VectraLock.h"
+#include "Building/VectraBuildingPiece.h"
+#include "Building/VectraBuildingSubsystem.h"
+#include "World/VectraWorldState.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "GameFramework/PlayerController.h"
+#include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SOverlay.h"
@@ -17,6 +28,11 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
+#include "UI/SVectraMapPanel.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
+#include "Camera/PlayerCameraManager.h"
 
 namespace VectraHUD
 {
@@ -48,6 +64,8 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 	HotbarGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(3.f));
 	BackpackGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(3.f));
 	ContainerGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(3.f));
+	WearGrid = SNew(SUniformGridPanel).SlotPadding(FMargin(3.f));
+	DeathList = SNew(SVerticalBox);
 
 	auto IsOpen = [this]() { return Character.IsValid() && Character->IsInventoryOpen(); };
 
@@ -254,6 +272,19 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 						[
 							BackpackGrid.ToSharedRef()
 						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 10.f, 0.f, 4.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Bold", 11))
+							.Text(FText::FromString(TEXT("WORN  (head / chest / legs)  -  click armor to wear it, click here to take it off")))
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							WearGrid.ToSharedRef()
+						]
 					]
 
 					// the container you're looting
@@ -272,8 +303,7 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 							.ColorAndOpacity(FLinearColor(1.f, 0.8f, 0.4f))
 							.Text_Lambda([this]()
 							{
-								const AVectraLootContainer* Container = Character.IsValid() ? Character->GetLootingContainer() : nullptr;
-								return Container ? Container->GetContainerTitle() : FText::GetEmpty();
+								return Character.IsValid() ? Character->GetLootingTitle() : FText::GetEmpty();
 							})
 						]
 						+ SVerticalBox::Slot()
@@ -313,6 +343,35 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 									const AVectraFurnace* Furnace = Character.IsValid() ? Cast<AVectraFurnace>(Character->GetLootingContainer()) : nullptr;
 									return FText::FromString((Furnace && Furnace->IsSwitchedOn()) ? TEXT("  Turn Off  ") : TEXT("  Turn On  "));
 								})
+							]
+						]
+						// tool cupboard: take yourself off / clear the list
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Left)
+						.Padding(FMargin(3.f, 8.f, 0.f, 0.f))
+						[
+							SNew(SHorizontalBox)
+							.Visibility_Lambda([this]()
+							{
+								return (Character.IsValid() && Cast<AVectraBuildingPiece>(Character->GetLootingActor())) ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 8.f, 0.f))
+							[
+								SNew(SButton)
+								.OnClicked_Lambda([this]() { if (Character.IsValid()) { Character->ServerCupboardAction(0); } return FReply::Handled(); })
+								[
+									SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Deauthorize me  ")))
+								]
+							]
+							+ SHorizontalBox::Slot().AutoWidth()
+							[
+								SNew(SButton)
+								.ButtonColorAndOpacity(FLinearColor(0.6f, 0.2f, 0.15f))
+								.OnClicked_Lambda([this]() { if (Character.IsValid()) { Character->ServerCupboardAction(1); } return FReply::Handled(); })
+								[
+									SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Clear everyone  ")))
+								]
 							]
 						]
 					]
@@ -378,6 +437,84 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 			]
 		]
 
+		// ---------- status: health, food, water, abilities, wipe ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Bottom)
+		.Padding(FMargin(30.f, 0.f, 0.f, 30.f))
+		[
+			MakeStatusPanel()
+		]
+
+		// ---------- team ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(30.f, 30.f, 0.f, 0.f))
+		[
+			MakeTeamPanel()
+		]
+
+		// ---------- downed / reviving (centre) ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.f, 0.f, 0.f, 160.f))
+		[
+			SNew(STextBlock)
+			.Visibility(EVisibility::HitTestInvisible)
+			.Font(Font("Bold", 20))
+			.Justification(ETextJustify::Center)
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.ColorAndOpacity(FLinearColor(1.f, 0.35f, 0.3f))
+			.Text_Lambda([this]()
+			{
+				if (!Character.IsValid())
+				{
+					return FText::GetEmpty();
+				}
+				if (Character->IsDowned())
+				{
+					const float Revive = Character->GetReviveProgress();
+					return FText::FromString(Revive > 0.f
+						? FString::Printf(TEXT("BEING PICKED UP  %d%%"), FMath::RoundToInt(Revive * 100.f))
+						: FString::Printf(TEXT("DOWNED  -  bleeding out %d%%\nWait for a teammate"), FMath::RoundToInt(Character->GetDownedHealthPercent() * 100.f)));
+				}
+				if (const AShooterCharacter* Target = Character->GetFocusedDowned())
+				{
+					if (Target->GetReviveProgress() > 0.f)
+					{
+						return FText::FromString(FString::Printf(TEXT("Picking up  %d%%"), FMath::RoundToInt(Target->GetReviveProgress() * 100.f)));
+					}
+				}
+				return FText::GetEmpty();
+			})
+		]
+
+		// ---------- keypad ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			MakeKeypad()
+		]
+
+		// ---------- character select ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			MakeHeroSelect()
+		]
+
+		// ---------- death screen ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			MakeDeathScreen()
+		]
+
 		// ---------- hotbar ----------
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Center)
@@ -392,6 +529,16 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 			[
 				HotbarGrid.ToSharedRef()
 			]
+		]
+
+		// ---------- map (M), on top of everything ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SVectraMapPanel)
+			.Character(Character)
+			.Visibility_Lambda([this]() { return Character.IsValid() && Character->IsMapOpen() ? EVisibility::Visible : EVisibility::Collapsed; })
 		]
 	];
 }
@@ -408,8 +555,7 @@ UVectraInventoryComponent* SVectraGameHUD::GetContainerInventory() const
 		return nullptr;
 	}
 
-	const AVectraLootContainer* Container = Character->GetLootingContainer();
-	return Container ? Container->GetInventory() : nullptr;
+	return Character->GetLootingInventory();
 }
 
 void SVectraGameHUD::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -425,6 +571,30 @@ void SVectraGameHUD::Tick(const FGeometry& AllottedGeometry, const double InCurr
 		BuiltPlayerInventory = PlayerInventory;
 		FillGrid(HotbarGrid, PlayerInventory, 0, HotbarSlots - 1, HotbarSlots, SlotSize, true);
 		FillGrid(BackpackGrid, PlayerInventory, HotbarSlots, PlayerSlots - 1, Columns, SlotSize, false);
+	}
+
+	UVectraInventoryComponent* WearInventory = Character.IsValid() ? Character->GetWearInventory() : nullptr;
+	if (WearInventory != BuiltWearInventory.Get())
+	{
+		BuiltWearInventory = WearInventory;
+		FillGrid(WearGrid, WearInventory, 0, WearInventory ? WearInventory->GetSlots().Num() - 1 : -1, 3, SlotSize, false);
+	}
+
+	// death screen: rebuild the bag list when a new one arrives
+	int32 DeathSignature = -1;
+	if (Character.IsValid() && Character->IsDead())
+	{
+		DeathSignature = Character->GetRespawnOptions().Num();
+		for (const FVectraRespawnOption& Option : Character->GetRespawnOptions())
+		{
+			DeathSignature = DeathSignature * 31 + Option.BagId;
+		}
+	}
+	if (DeathSignature != BuiltDeathSignature)
+	{
+		BuiltDeathSignature = DeathSignature;
+		DeathListTime = FPlatformTime::Seconds();
+		RebuildDeathList();
 	}
 
 	// container grid: rebuild when we start looting something else
@@ -563,4 +733,722 @@ TSharedRef<SWidget> SVectraGameHUD::MakeSlot(TWeakObjectPtr<UVectraInventoryComp
 				]
 			]
 		];
+}
+
+// =====================================================================================
+//  Status, team, keypad, character select, death screen
+// =====================================================================================
+
+namespace VectraHUD
+{
+	/** A thin coloured bar with a label */
+	static TSharedRef<SWidget> MakeBar(TFunction<float()> GetPercent, FLinearColor Color, TFunction<FText()> GetLabel)
+	{
+		return SNew(SBox)
+			.WidthOverride(240.f)
+			.HeightOverride(20.f)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, 0.55f))
+				]
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Left)
+				[
+					SNew(SBox)
+					.WidthOverride_Lambda([GetPercent]() { return FOptionalSize(240.f * FMath::Clamp(GetPercent(), 0.f, 1.f)); })
+					[
+						SNew(SBorder).BorderImage(WhiteBrush()).BorderBackgroundColor(Color)
+					]
+				]
+				+ SOverlay::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(6.f, 0.f))
+				[
+					SNew(STextBlock)
+					.Font(Font("Bold", 10))
+					.ShadowOffset(FVector2D(1.f, 1.f))
+					.Text_Lambda([GetLabel]() { return GetLabel(); })
+				]
+			];
+	}
+
+	static FString MyId(const AShooterCharacter* Character)
+	{
+		return UVectraBuildingSubsystem::GetPlayerId(Character);
+	}
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeStatusPanel()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto Survival = [Weak]() { return Weak.IsValid() ? Weak->GetSurvivalComponent() : nullptr; };
+
+	return SNew(SVerticalBox)
+		.Visibility_Lambda([Weak]() { return (Weak.IsValid() && !Weak->IsDead()) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+
+		// wipe countdown
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(0.f, 0.f, 0.f, 6.f))
+		[
+			SNew(STextBlock)
+			.Font(Font("Bold", 11))
+			.ColorAndOpacity(FLinearColor(1.f, 0.8f, 0.4f))
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.Text_Lambda([Weak]()
+			{
+				const AVectraWorldState* State = Weak.IsValid() ? AVectraWorldState::Get(Weak.Get()) : nullptr;
+				return State ? FText::FromString(State->GetWipeCountdownText()) : FText::GetEmpty();
+			})
+		]
+
+		// character and ability cooldowns
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+		[
+			SNew(STextBlock)
+			.Font(Font("Bold", 12))
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.Text_Lambda([Weak]()
+			{
+				const UVectraAbilityComponent* Abilities = Weak.IsValid() ? Weak->GetAbilityComponent() : nullptr;
+				return Abilities ? Abilities->GetHudText() : FText::GetEmpty();
+			})
+		]
+
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+		[
+			MakeBar([Weak]() { return Weak.IsValid() ? Weak->GetHealth() / FMath::Max(1.f, Weak->GetMaxHealth()) : 0.f; },
+				FLinearColor(0.55f, 0.75f, 0.25f, 0.9f),
+				[Weak]()
+				{
+					if (!Weak.IsValid())
+					{
+						return FText::GetEmpty();
+					}
+					if (Weak->IsDowned())
+					{
+						return FText::FromString(FString::Printf(TEXT("DOWNED  %d%%"), FMath::RoundToInt(Weak->GetDownedHealthPercent() * 100.f)));
+					}
+					// shown on the 100-health scale, like Rust
+					return FText::FromString(FString::Printf(TEXT("Health  %d"), FMath::CeilToInt(100.f * Weak->GetHealth() / FMath::Max(1.f, Weak->GetMaxHealth()))));
+				})
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+		[
+			MakeBar([Survival]() { const UVectraSurvivalComponent* S = Survival(); return S ? S->GetCalories() / UVectraSurvivalComponent::MaxCalories : 0.f; },
+				FLinearColor(0.85f, 0.55f, 0.2f, 0.9f),
+				[Survival]() { const UVectraSurvivalComponent* S = Survival(); return FText::FromString(FString::Printf(TEXT("Food  %d"), S ? FMath::RoundToInt(S->GetCalories()) : 0)); })
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+		[
+			MakeBar([Survival]() { const UVectraSurvivalComponent* S = Survival(); return S ? S->GetWater() / UVectraSurvivalComponent::MaxWater : 0.f; },
+				FLinearColor(0.25f, 0.55f, 0.9f, 0.9f),
+				[Survival]() { const UVectraSurvivalComponent* S = Survival(); return FText::FromString(FString::Printf(TEXT("Water  %d"), S ? FMath::RoundToInt(S->GetWater()) : 0)); })
+		];
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeTeamPanel()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto Clickable = [Weak]() { return (Weak.IsValid() && Weak->IsAnyWindowOpen()) ? EVisibility::Visible : EVisibility::HitTestInvisible; };
+
+	return SNew(SVerticalBox)
+		.Visibility_Lambda([Weak, Clickable]() { return (Weak.IsValid() && !Weak->IsDead()) ? Clickable() : EVisibility::Collapsed; })
+
+		// team list
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(STextBlock)
+			.Font(Font("Bold", 11))
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.Text_Lambda([Weak]()
+			{
+				const AVectraWorldState* State = Weak.IsValid() ? AVectraWorldState::Get(Weak.Get()) : nullptr;
+				const FVectraTeam* Team = State ? State->FindTeamOf(MyId(Weak.Get())) : nullptr;
+				if (!Team)
+				{
+					return FText::FromString(TEXT("Solo  -  look at a player and press T to invite them"));
+				}
+				FString Text = FString::Printf(TEXT("TEAM (%d/%d)"), Team->Members.Num(), AVectraWorldState::MaxTeamSize);
+				for (const FVectraTeamMember& Member : Team->Members)
+				{
+					const FString Hero = VectraHeroes::IsValid(Member.Hero) ? VectraHeroes::Get(Member.Hero).Name : TEXT("no character");
+					Text += FString::Printf(TEXT("\n%s%s  -  %s"), Member.Id == Team->Leader ? TEXT("* ") : TEXT("  "), *Member.Name, *Hero);
+				}
+				return FText::FromString(Text);
+			})
+		]
+
+		// leave
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(0.f, 4.f))
+		[
+			SNew(SButton)
+			.Visibility_Lambda([Weak]()
+			{
+				const AVectraWorldState* State = Weak.IsValid() ? AVectraWorldState::Get(Weak.Get()) : nullptr;
+				return (Weak.IsValid() && Weak->IsInventoryOpen() && State && State->FindTeamOf(MyId(Weak.Get()))) ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->ServerTeamLeave(); } return FReply::Handled(); })
+			[
+				SNew(STextBlock).Font(Font("Bold", 10)).Text(FText::FromString(TEXT("  Leave team  ")))
+			]
+		]
+
+		// invite
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(FMargin(0.f, 6.f))
+		[
+			SNew(SBorder)
+			.Visibility_Lambda([Weak]() { return (Weak.IsValid() && !Weak->PendingInviteFrom.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed; })
+			.BorderImage(WhiteBrush())
+			.BorderBackgroundColor(PanelColor)
+			.Padding(FMargin(8.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(STextBlock)
+					.Font(Font("Bold", 11))
+					.ColorAndOpacity(FLinearColor(1.f, 0.8f, 0.4f))
+					.Text_Lambda([Weak]()
+					{
+						return FText::FromString(Weak.IsValid() ? FString::Printf(TEXT("%s invited you to their team\n(open your inventory to answer)"), *Weak->PendingInviteFrom) : FString());
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 0.f))
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 8.f, 0.f))
+					[
+						SNew(SButton)
+						.ButtonColorAndOpacity(FLinearColor(0.25f, 0.45f, 0.25f))
+						.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->ServerTeamAccept(); } return FReply::Handled(); })
+						[
+							SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Accept  ")))
+						]
+					]
+					+ SHorizontalBox::Slot().AutoWidth()
+					[
+						SNew(SButton)
+						.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->ServerTeamDecline(); } return FReply::Handled(); })
+						[
+							SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Decline  ")))
+						]
+					]
+				]
+			]
+		];
+}
+
+void SVectraGameHUD::KeypadAction(uint8 Action)
+{
+	if (!Character.IsValid())
+	{
+		return;
+	}
+
+	if (AActor* Target = Character->GetLockPanelTarget())
+	{
+		Character->ServerLockAction(Target, Action, KeypadEntry);
+	}
+	KeypadEntry.Reset();
+
+	// a code went in: the window's job is done
+	if (Action == VectraLocks::SubmitCode || Action == VectraLocks::SetCode || Action == VectraLocks::Remove)
+	{
+		Character->CloseLockPanel();
+	}
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeKeypad()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto LockVisual = [Weak]() -> uint8
+	{
+		const IVectraLockable* Lockable = Weak.IsValid() ? Cast<IVectraLockable>(Weak->GetLockPanelTarget()) : nullptr;
+		return Lockable ? Lockable->GetLockVisual() : 0;
+	};
+	auto IsCodeLock = [LockVisual]() { return LockVisual() >= 2; };
+
+	TSharedRef<SUniformGridPanel> Digits = SNew(SUniformGridPanel).SlotPadding(FMargin(3.f));
+	const TCHAR* Keys[12] = { TEXT("1"), TEXT("2"), TEXT("3"), TEXT("4"), TEXT("5"), TEXT("6"), TEXT("7"), TEXT("8"), TEXT("9"), TEXT("C"), TEXT("0"), TEXT("<") };
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const FString Key = Keys[i];
+		Digits->AddSlot(i % 3, i / 3)
+		[
+			SNew(SBox).WidthOverride(56.f).HeightOverride(48.f)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.OnClicked_Lambda([this, Key]()
+				{
+					if (Key == TEXT("C"))
+					{
+						KeypadEntry.Reset();
+					}
+					else if (Key == TEXT("<"))
+					{
+						KeypadEntry.LeftChopInline(1);
+					}
+					else if (KeypadEntry.Len() < 4)
+					{
+						KeypadEntry += Key;
+					}
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock).Font(Font("Bold", 16)).Text(FText::FromString(Key))
+				]
+			]
+		];
+	}
+
+	auto Button = [](const TCHAR* Label, TFunction<void()> OnClick, TFunction<EVisibility()> GetVisibility) -> TSharedRef<SWidget>
+	{
+		return SNew(SButton)
+			.Visibility_Lambda([GetVisibility]() { return GetVisibility(); })
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Font(Font("Bold", 11)).Justification(ETextJustify::Center).Text(FText::FromString(Label))
+			];
+	};
+	auto Always = []() { return EVisibility::Visible; };
+	auto OnlyCode = [IsCodeLock]() { return IsCodeLock() ? EVisibility::Visible : EVisibility::Collapsed; };
+	auto OnlyKey = [LockVisual]() { return LockVisual() == 1 ? EVisibility::Visible : EVisibility::Collapsed; };
+	auto NotSetMode = [Weak]() { return (Weak.IsValid() && !Weak->IsLockPanelSetMode()) ? EVisibility::Visible : EVisibility::Collapsed; };
+
+	return SNew(SBorder)
+		.Visibility_Lambda([Weak]() { return (Weak.IsValid() && Weak->GetLockPanelTarget()) ? EVisibility::Visible : EVisibility::Collapsed; })
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(PanelColor)
+		.Padding(FMargin(16.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+			[
+				SNew(STextBlock)
+				.Font(Font("Bold", 14))
+				.Text_Lambda([Weak, LockVisual]()
+				{
+					if (Weak.IsValid() && Weak->IsLockPanelSetMode())
+					{
+						return FText::FromString(TEXT("CODE LOCK  -  pick a 4 digit code"));
+					}
+					switch (LockVisual())
+					{
+					case 1:  return FText::FromString(TEXT("KEY LOCK"));
+					case 2:  return FText::FromString(TEXT("CODE LOCK  (unlocked)"));
+					case 3:  return FText::FromString(TEXT("CODE LOCK  (locked)"));
+					default: return FText::FromString(TEXT("NO LOCK"));
+					}
+				})
+			]
+			// the code typed so far
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+			[
+				SNew(STextBlock)
+				.Visibility_Lambda([IsCodeLock, Weak]() { return (IsCodeLock() || (Weak.IsValid() && Weak->IsLockPanelSetMode())) ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Font(Font("Bold", 24))
+				.Text_Lambda([this]()
+				{
+					FString Shown = KeypadEntry;
+					while (Shown.Len() < 4)
+					{
+						Shown += TEXT("_");
+					}
+					return FText::FromString(Shown);
+				})
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(SBox)
+				.Visibility_Lambda([IsCodeLock, Weak]() { return (IsCodeLock() || (Weak.IsValid() && Weak->IsLockPanelSetMode())) ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					Digits
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Enter code"), [this]() { KeypadAction(VectraLocks::SubmitCode); },
+						[OnlyCode, NotSetMode]() { return (OnlyCode() == EVisibility::Visible && NotSetMode() == EVisibility::Visible) ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Set this as the code"), [this]() { KeypadAction(VectraLocks::SetCode); }, OnlyCode)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Lock / unlock"), [this]() { KeypadAction(VectraLocks::ToggleLocked); }, NotSetMode)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Make a key (75 wood)"), [this]() { KeypadAction(VectraLocks::MakeKey); }, OnlyKey)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Take the lock off"), [this]() { KeypadAction(VectraLocks::Remove); }, NotSetMode)
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+				[
+					Button(TEXT("Close"), [this]() { KeypadEntry.Reset(); if (Character.IsValid()) { Character->CloseLockPanel(); } }, Always)
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeHeroSelect()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto IsTaken = [Weak](uint8 Hero)
+	{
+		const AVectraWorldState* State = Weak.IsValid() ? AVectraWorldState::Get(Weak.Get()) : nullptr;
+		const FString Id = MyId(Weak.Get());
+		const FVectraTeam* Team = State ? State->FindTeamOf(Id) : nullptr;
+		return Team && Team->Members.ContainsByPredicate([Hero, &Id](const FVectraTeamMember& M) { return M.Hero == Hero && M.Id != Id; });
+	};
+
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (uint8 Hero = VectraHeroes::None + 1; Hero < VectraHeroes::Count; ++Hero)
+	{
+		const VectraHeroes::FHeroInfo& Info = VectraHeroes::Get(Hero);
+		const FString Body = FString::Printf(TEXT("%s\n\n[Q] %s\n[Z] %s\n\nPassive: %s"), Info.Role, Info.Tactical, Info.Ultimate, Info.Passive);
+
+		Row->AddSlot()
+		.AutoWidth()
+		.Padding(FMargin(4.f))
+		[
+			SNew(SBox)
+			.WidthOverride(190.f)
+			.HeightOverride(260.f)
+			[
+				SNew(SButton)
+				.IsEnabled_Lambda([IsTaken, Hero]() { return !IsTaken(Hero); })
+				.ButtonColorAndOpacity_Lambda([Weak, Hero, Info]()
+				{
+					const UVectraAbilityComponent* Abilities = Weak.IsValid() ? Weak->GetAbilityComponent() : nullptr;
+					const bool bMine = Abilities && Abilities->GetHero() == Hero;
+					return FSlateColor(bMine ? Info.Color : Info.Color * 0.45f);
+				})
+				.OnClicked_Lambda([Weak, Hero]()
+				{
+					if (Weak.IsValid())
+					{
+						Weak->ServerPickHero(Hero);
+						Weak->SetHeroSelectOpen(false);
+					}
+					return FReply::Handled();
+				})
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock).Font(Font("Bold", 16)).Text(FText::FromString(FString(Info.Name).ToUpper()))
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(STextBlock)
+						.Font(Font("Regular", 10))
+						.AutoWrapText(true)
+						.Text(FText::FromString(Body))
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 6.f, 0.f, 0.f))
+					[
+						SNew(STextBlock)
+						.Font(Font("Bold", 10))
+						.ColorAndOpacity(FLinearColor(1.f, 0.4f, 0.3f))
+						.Visibility_Lambda([IsTaken, Hero]() { return IsTaken(Hero) ? EVisibility::Visible : EVisibility::Collapsed; })
+						.Text(FText::FromString(TEXT("A teammate plays this")))
+					]
+				]
+			]
+		];
+	}
+
+	return SNew(SBorder)
+		.Visibility_Lambda([Weak]() { return (Weak.IsValid() && Weak->IsHeroSelectOpen() && !Weak->IsDead()) ? EVisibility::Visible : EVisibility::Collapsed; })
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(PanelColor)
+		.Padding(FMargin(16.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(4.f, 0.f, 0.f, 8.f))
+			[
+				SNew(STextBlock).Font(Font("Bold", 16)).Text(FText::FromString(TEXT("PICK YOUR CHARACTER  (one of each per team)   -   H to close")))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Row
+			]
+		];
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeDeathScreen()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+
+	return SNew(SBorder)
+		.Visibility_Lambda([Weak]()
+		{
+			return (Weak.IsValid() && Weak->IsDead() && Weak->GetRespawnOptions().Num() > 0 && !Weak->HasRequestedRespawn()) ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(FLinearColor(0.08f, 0.f, 0.f, 0.8f))
+		.Padding(FMargin(20.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 10.f))
+			[
+				SNew(STextBlock).Font(Font("Bold", 22)).Text(FText::FromString(TEXT("YOU DIED  -  where do you want to wake up?")))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				DeathList.ToSharedRef()
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->RequestRespawn(0); } return FReply::Handled(); })
+				[
+					SNew(STextBlock).Font(Font("Bold", 14)).Text(FText::FromString(TEXT("  Random beach  ")))
+				]
+			]
+		];
+}
+
+void SVectraGameHUD::RebuildDeathList()
+{
+	using namespace VectraHUD;
+
+	if (!DeathList.IsValid())
+	{
+		return;
+	}
+	DeathList->ClearChildren();
+
+	if (!Character.IsValid() || !Character->IsDead())
+	{
+		return;
+	}
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	for (const FVectraRespawnOption& Option : Character->GetRespawnOptions())
+	{
+		const double ReadyAt = DeathListTime + Option.ReadyInSeconds;
+		const int32 BagId = Option.BagId;
+		const FString Name = Option.Name;
+		const int32 Distance = Option.DistanceMeters;
+
+		DeathList->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0.f, 2.f))
+		[
+			SNew(SButton)
+			.IsEnabled_Lambda([ReadyAt]() { return FPlatformTime::Seconds() >= ReadyAt; })
+			.OnClicked_Lambda([Weak, BagId]() { if (Weak.IsValid()) { Weak->RequestRespawn(BagId); } return FReply::Handled(); })
+			[
+				SNew(STextBlock)
+				.Font(Font("Bold", 13))
+				.Text_Lambda([Name, Distance, ReadyAt]()
+				{
+					const int32 Left = FMath::CeilToInt(ReadyAt - FPlatformTime::Seconds());
+					const FString Status = Left > 0 ? FString::Printf(TEXT("ready in %d:%02d"), Left / 60, Left % 60) : FString(TEXT("ready"));
+					return FText::FromString(FString::Printf(TEXT("  %s   %d m   %s  "), *Name, Distance, *Status));
+				})
+			]
+		];
+	}
+}
+
+int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 Layer = SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	if (!Character.IsValid())
+	{
+		return Layer;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(Character->GetController());
+	if (!PC)
+	{
+		return Layer;
+	}
+
+	// the camera's yaw, so it also follows Warden's drone
+	const float ViewYaw = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Yaw : PC->GetControlRotation().Yaw;
+	if (!Character->IsMapOpen())
+	{
+		Layer = PaintCompass(AllottedGeometry, OutDrawElements, Layer, ViewYaw);
+	}
+
+	TArray<TPair<FVector, uint8>> Markers;
+	Character->GetActiveMarkers(Markers);
+	if (Markers.Num() == 0)
+	{
+		return Layer;
+	}
+
+	++Layer;
+	for (const TPair<FVector, uint8>& Marker : Markers)
+	{
+		FVector2D Screen;
+		if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, Marker.Key + FVector(0.f, 0.f, 60.f), Screen, false))
+		{
+			continue;
+		}
+
+		// 0 heat scan (red), 1 Warden's sense (orange), 2 recon drone (yellow)
+		const FLinearColor Color = Marker.Value == 0 ? FLinearColor(1.f, 0.15f, 0.1f, 0.9f)
+			: Marker.Value == 1 ? FLinearColor(1.f, 0.55f, 0.1f, 0.8f) : FLinearColor(1.f, 0.9f, 0.2f, 0.85f);
+		const float Size = 14.f;
+
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			Layer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(FVector2f(float(Screen.X) - Size * 0.5f, float(Screen.Y) - Size * 0.5f))),
+			VectraHUD::WhiteBrush(),
+			ESlateDrawEffect::None,
+			Color);
+	}
+	return Layer;
+}
+
+int32 SVectraGameHUD::PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const
+{
+	using namespace VectraHUD;
+
+	// north is the top of the map (world -Y, like the editor's top view), so yaw -90 = 0°, yaw 0 (+X) = 90° east
+	const float Bearing = FMath::Fmod(FMath::Fmod(ViewYaw + 90.f, 360.f) + 360.f, 360.f);
+
+	const float StripWidth = 640.f;
+	const float StripHeight = 34.f;
+	const float StripTop = 14.f;
+	const float DegreesShown = 120.f;
+	const float PixelsPerDegree = StripWidth / DegreesShown;
+	const float CentreX = float(AllottedGeometry.GetLocalSize().X) * 0.5f;
+	const float LeftX = CentreX - StripWidth * 0.5f;
+
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateFontInfo CardinalFont = Font("Bold", 13);
+	const FSlateFontInfo NumberFont = Font("Regular", 9);
+	const FSlateFontInfo ReadoutFont = Font("Bold", 12);
+	const FLinearColor TickColor(1.f, 1.f, 1.f, 0.75f);
+	const FLinearColor NorthColor(1.f, 0.35f, 0.25f, 1.f);
+
+	auto DrawBox = [&](int32 InLayer, float X, float Y, float W, float H, const FLinearColor& Color)
+	{
+		FSlateDrawElement::MakeBox(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))),
+			WhiteBrush(), ESlateDrawEffect::None, Color);
+	};
+	auto DrawCentredText = [&](int32 InLayer, const FString& Text, const FSlateFontInfo& TextFont, float X, float Y, const FLinearColor& Color)
+	{
+		const FVector2D TextSize = Measure->Measure(Text, TextFont);
+		FSlateDrawElement::MakeText(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(FVector2f(X - float(TextSize.X) * 0.5f, Y))),
+			Text, TextFont, ESlateDrawEffect::None, Color);
+	};
+
+	// background
+	const int32 BackLayer = LayerId + 1;
+	DrawBox(BackLayer, LeftX, StripTop, StripWidth, StripHeight, PanelColor);
+
+	// ticks every 5°, labels every 15°
+	const int32 MarkLayer = LayerId + 2;
+	const int32 FirstMark = FMath::CeilToInt((Bearing - DegreesShown * 0.5f) / 5.f) * 5;
+	const int32 LastMark = FMath::FloorToInt((Bearing + DegreesShown * 0.5f) / 5.f) * 5;
+	for (int32 Mark = FirstMark; Mark <= LastMark; Mark += 5)
+	{
+		const float X = CentreX + (float(Mark) - Bearing) * PixelsPerDegree;
+		const int32 Deg = ((Mark % 360) + 360) % 360;
+
+		// fade towards the ends of the strip
+		const float Fade = 1.f - FMath::Clamp(FMath::Abs(X - CentreX) / (StripWidth * 0.5f), 0.f, 1.f) * 0.7f;
+
+		if (Deg % 15 != 0)
+		{
+			DrawBox(MarkLayer, X - 0.5f, StripTop + StripHeight - 7.f, 1.f, 6.f, TickColor * FLinearColor(1.f, 1.f, 1.f, Fade));
+			continue;
+		}
+
+		const bool bCardinal = Deg % 45 == 0;
+		const FLinearColor Color = (Deg == 0 ? NorthColor : FLinearColor::White) * FLinearColor(1.f, 1.f, 1.f, Fade);
+		DrawBox(MarkLayer, X - 1.f, StripTop + StripHeight - (bCardinal ? 11.f : 9.f), 2.f, bCardinal ? 10.f : 8.f, Color);
+
+		static const TCHAR* Names[8] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+		if (bCardinal)
+		{
+			DrawCentredText(MarkLayer, Names[Deg / 45], CardinalFont, X, StripTop + 2.f, Color);
+		}
+		else
+		{
+			DrawCentredText(MarkLayer, FString::FromInt(Deg), NumberFont, X, StripTop + 5.f, Color);
+		}
+	}
+
+	// team pings and the base, at their direction from the camera (or your body)
+	{
+		FVector From = Character->GetActorLocation();
+		if (const APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			if (PC->PlayerCameraManager)
+			{
+				From = PC->PlayerCameraManager->GetCameraLocation();
+			}
+		}
+		for (const FVectraMapPing& Ping : Character->GetTeamPings())
+		{
+			const FVector To = FVector(Ping.Location) - From;
+			if (To.SizeSquared2D() < 1.f)
+			{
+				continue;
+			}
+			const float PingBearing = SVectraMapPanel::BearingOf(FMath::RadiansToDegrees(FMath::Atan2(float(To.Y), float(To.X))));
+			const float Delta = FMath::FindDeltaAngleDegrees(Bearing, PingBearing);
+			if (FMath::Abs(Delta) > DegreesShown * 0.5f)
+			{
+				continue;
+			}
+			const float X = CentreX + Delta * PixelsPerDegree;
+			const bool bBase = Ping.Kind == 1;
+			const FLinearColor PingTint = bBase ? FLinearColor(0.3f, 0.85f, 1.f, 1.f) : FLinearColor(1.f, 0.85f, 0.2f, 1.f);
+			const float Box = bBase ? 10.f : 8.f;
+			DrawBox(MarkLayer, X - Box * 0.5f, StripTop + StripHeight - Box - 1.f, Box, Box, PingTint);
+			DrawCentredText(MarkLayer, FString::Printf(TEXT("%s %dm"), bBase ? TEXT("Base") : TEXT(""), FMath::RoundToInt(float(To.Size2D()) / 100.f)).TrimStart(),
+				NumberFont, X, StripTop + StripHeight + 24.f, PingTint);
+		}
+	}
+
+	// centre pointer and the exact heading under the strip
+	const int32 TopLayer = LayerId + 3;
+	DrawBox(TopLayer, CentreX - 1.f, StripTop - 4.f, 2.f, StripHeight + 4.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
+	const int32 Heading = FMath::RoundToInt(Bearing) % 360;
+	DrawBox(BackLayer, CentreX - 26.f, StripTop + StripHeight + 2.f, 52.f, 20.f, PanelColor);
+	DrawCentredText(TopLayer, FString::Printf(TEXT("%03d\u00B0"), Heading), ReadoutFont, CentreX, StripTop + StripHeight + 3.f, FLinearColor::White);
+
+	return TopLayer;
 }

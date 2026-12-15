@@ -30,7 +30,8 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Gathering/` | Tools, resource nodes (trees, ores, hemp) spawned per biome from `WorldGen/Vectra_BiomeGrid.txt` |
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
 | `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts |
-| `World/` | POI markers |
+| `Combat/` | Gun stats + recoil patterns, armor, the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
+| `World/` | POI markers, `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
 
 ## World generation
 
@@ -49,15 +50,20 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Crafting with queue, workbench level 1, furnace (on/off, smelting, visible fire), deployable pickup/health/support
 - Guns use inventory ammo with reload; blueprints learned with scrap, saved per month
 
-**In progress (Claude, branch `wip/survival-locks-teams-chars`, does not compile yet)**
-- Bandages, syringes, food, water, berry bushes
-- More guns (revolver, SMG, semi rifle, LR-300, bolt action, pump shotgun) with their own recoil patterns; armor
-- Workbench levels 2 and 3, storage boxes, sleeping bags
-- Teams (invites, team TC access), key locks and code locks
-- The 5 characters and their abilities
+**Written, not compiled yet (PR #14 into `wip/survival-locks-teams-chars`)**
+- Health/healing: bandages, syringes, food, water; health/food/water bars; downed + revive on teams (30 s bleed-out, 5 s pick-up)
+- More guns with their own recoil patterns, shotgun pellets in a fixed pattern, headshots ×2, armor (head/chest/legs), Workbench 2 and 3
+- Storage boxes, sleeping bags + death screen to pick a bag, tool cupboard upkeep (10% of build cost/day) and decay
+- Teams (T to invite, team TC access), key locks and code locks with a keypad (L)
+- The 5 characters (H to pick, Q tactical, Z ultimate, passives), one of each per team
+- World save (bases, boxes, bags, players who log off, teams), autosave every 5 min, weekly wipe (Thursday 19:00 UTC by default, `DefaultGame.ini`), per-map biome grid, `Vectra.SaveNow` / `Vectra.WipeNow` console commands
+- New map each wipe: wipes cycle through `WipeMaps` (`Lvl_Vectra`, `_W2`, `_W3`). W2/W3 are the island rotated 120°/240° around the volcano, made in the editor with `Tools/WorldGen/vectra_make_wipe_maps.py`; their biome grids come from `Tools/WorldGen/vectra_rotate_grid.py`. Maps that don't exist yet are skipped
+- Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
+- Compass strip at the top of the HUD (degrees, north = top of the map = world -Y) and a map on M (`UI/SVectraMapPanel`): biomes from the map's biome grid, A-H/1-8 squares, outposts, you and visible teammates. Left click pings, right click marks the team base (one per team), click a ping to remove it. Pings are shared with your team (owner-only replication), show on the compass with distance, and are saved
+- `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
 
 **Still to do**
-- Saving bases/deployables/inventories, weekly wipe with biome reshuffle, wipe countdown
-- Tool cupboard upkeep and decay
-- Art: terrain textures, trees, grass, rocks, real models for workbench/furnace, real outpost buildings (needs asset packs from Fab/Megascans)
-- Dedicated server target and network optimization toward 300 players
+- Compile + 2-player test of all of the above
+- Art (Astra): terrain textures, trees, grass, rocks, real models for workbench/furnace/boxes, real outpost buildings
+- Run `vectra_make_wipe_maps.py` in the editor to make `Lvl_Vectra_W2`/`_W3` (check the landscape material: a world-space colour map won't rotate with the land)
+- Sleeping pose/animation (Astra), Replication Graph or Iris for 300 players, load testing on a real server

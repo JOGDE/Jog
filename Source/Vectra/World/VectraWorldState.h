@@ -43,6 +43,31 @@ struct FVectraTeam
 	}
 };
 
+/** A mark on the map, shared with your team (or just you when solo) */
+USTRUCT()
+struct FVectraMapPing
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Id = 0;
+
+	/** 0 = ping, 1 = base */
+	UPROPERTY()
+	uint8 Kind = 0;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	/** Who placed it */
+	UPROPERTY()
+	FString By;
+
+	/** Server/save only: "T<team id>" or a solo player's id */
+	UPROPERTY(NotReplicated)
+	FString Key;
+};
+
 /** A player that isn't on a team still has a character picked */
 USTRUCT()
 struct FVectraSoloHero
@@ -99,6 +124,23 @@ public:
 	/** Server: pick a character (one of each per team) */
 	bool SetHero(const FString& PlayerId, uint8 Hero, FString& OutMessage);
 
+	// ---------- map pings ----------
+
+	static constexpr int32 MaxPings = 12;
+
+	/** Server: Kind 0 = ping (oldest goes past MaxPings), 1 = the base (one, moves) */
+	void AddPing(AShooterCharacter* Player, const FVector& Location, uint8 Kind);
+	void RemovePing(AShooterCharacter* Player, int32 PingId);
+
+	/** Server: the pings this player's team (or they alone) can see */
+	TArray<FVectraMapPing> GetPingsFor(const FString& PlayerId) const;
+
+	/** Server: hand every character the pings they can see (after a ping or team change) */
+	void PushPings() const;
+
+	void ExportPings(TArray<FVectraMapPing>& Out) const;
+	void ImportPings(const TArray<FVectraMapPing>& In);
+
 	// ---------- wipes ----------
 
 	UPROPERTY(Replicated)
@@ -131,4 +173,10 @@ protected:
 	TMap<FString, FString> PendingInvites;     // target -> inviter id
 	TMap<FString, FString> KnownNames;
 	int32 NextTeamId = 1;
+
+	/** Server only: pings by key ("T<team id>" or a solo player's id) */
+	FString PingKeyOf(const FString& PlayerId) const;
+	void MovePings(const FString& FromKey, const FString& ToKey);
+	TMap<FString, TArray<FVectraMapPing>> Pings;
+	int32 NextPingId = 1;
 };

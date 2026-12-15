@@ -97,6 +97,9 @@ public:
 
 	AShooterNPC(const FObjectInitializer& ObjectInitializer);
 
+	/** Vectra: scans and drones mark NPCs too (handy for testing alone) */
+	bool IsNPCDead() const { return bIsDead; }
+
 protected:
 
 	/** Gameplay initialization */

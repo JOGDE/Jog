@@ -19,6 +19,7 @@ enum class EVectraContainerType : uint8
 	MilitaryCrate  UMETA(DisplayName="Military Crate"),
 	DeathBag       UMETA(DisplayName="Death Bag"),
 	Furnace        UMETA(DisplayName="Furnace"),
+	Storage        UMETA(DisplayName="Storage Box"),
 };
 
 /**

@@ -14,6 +14,9 @@ AVectraWorldItem::AVectraWorldItem()
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = true;
 	SetReplicatingMovement(true);
+	SetNetCullDistanceSquared(FMath::Square(15000.f));
+	SetNetUpdateFrequency(10.f);
+	SetMinNetUpdateFrequency(2.f);
 
 	// small physics box until we have item meshes
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
