@@ -294,6 +294,9 @@ void UVectraAbilityComponent::ServerUseAbility_Implementation(bool bUltimate)
 	}
 }
 
+/** How far the grapple reaches (Jonah asked for more than the first 40 m) */
+static constexpr float VectraGrappleRange = 6000.f;
+
 bool UVectraAbilityComponent::FindGrappleTarget(FVector& OutPoint) const
 {
 	const AShooterCharacter* Character = GetCharacter();
@@ -303,7 +306,7 @@ bool UVectraAbilityComponent::FindGrappleTarget(FVector& OutPoint) const
 	}
 
 	const FVector Start = Character->GetPawnViewLocation();
-	const FVector End = Start + Character->GetBaseAimRotation().Vector() * 4000.f;
+	const FVector End = Start + Character->GetBaseAimRotation().Vector() * VectraGrappleRange;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraGrapple), false, Character);
 	FHitResult Hit;
@@ -652,7 +655,7 @@ void UVectraAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType
 namespace VectraGrapple
 {
 	constexpr float PullSpeed = 2300.f;      // cm/s toward the hook
-	constexpr float MaxTime = 1.6f;          // seconds before it lets go
+	constexpr float MaxTime = 2.8f;          // seconds before it lets go (enough to cover the full 60 m)
 	constexpr float ReleaseDistance = 180.f; // close enough: let go with a hop
 }
 
