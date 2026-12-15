@@ -3,6 +3,7 @@
 
 #include "ShooterCharacter.h"
 #include "ShooterWeapon.h"
+#include "Vectra.h"
 #include "EnhancedInputComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/PawnNoiseEmitterComponent.h"
@@ -2415,6 +2416,8 @@ void AShooterCharacter::ServerCupboardAction_Implementation(uint8 Action)
 
 void AShooterCharacter::DoTactical()
 {
+	UE_LOG(LogVectra, Log, TEXT("Input: Q (dead %d, downed %d, window %d, drone %d)"), (int32)IsDead(), (int32)IsDowned(), (int32)IsAnyWindowOpen(), (int32)bPilotingDrone);
+
 	if (bPilotingDrone)
 	{
 		return;
@@ -2425,17 +2428,11 @@ void AShooterCharacter::DoTactical()
 		return;
 	}
 
-	// Q with a building plan in hand still cycles the piece, like before
-	if (Inventory && SelectedHotbarSlot >= 0 && Inventory->GetSlot(SelectedHotbarSlot).ItemId == UVectraBuildComponent::BuildingPlanItem)
-	{
-		DoBuildCycle();
-		return;
-	}
-
 	if (AbilityComponent)
 	{
 		if (AbilityComponent->GetHero() == VectraHeroes::None)
 		{
+			ClientNotice_Implementation(TEXT("Pick a character first"));
 			SetHeroSelectOpen(true);
 			return;
 		}
@@ -2445,6 +2442,8 @@ void AShooterCharacter::DoTactical()
 
 void AShooterCharacter::DoUltimate()
 {
+	UE_LOG(LogVectra, Log, TEXT("Input: Z (dead %d, downed %d, window %d, drone %d)"), (int32)IsDead(), (int32)IsDowned(), (int32)IsAnyWindowOpen(), (int32)bPilotingDrone);
+
 	// Z again while flying the drone: back to your body
 	if (bPilotingDrone)
 	{
@@ -2462,6 +2461,7 @@ void AShooterCharacter::DoUltimate()
 
 	if (AbilityComponent->GetHero() == VectraHeroes::None)
 	{
+		ClientNotice_Implementation(TEXT("Pick a character first"));
 		SetHeroSelectOpen(true);
 		return;
 	}

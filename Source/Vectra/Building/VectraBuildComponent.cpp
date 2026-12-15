@@ -291,7 +291,7 @@ void UVectraBuildComponent::UpdatePlanPreview()
 		Preview->HidePreview();
 	}
 
-	FString Line = FString::Printf(TEXT("%s  -  %s\nLMB place   R rotate   Q / RMB next piece"), *VectraBuild::GetPieceName(Type).ToString(), *Cost);
+	FString Line = FString::Printf(TEXT("%s  -  %s\nLMB place   R rotate   RMB next piece"), *VectraBuild::GetPieceName(Type).ToString(), *Cost);
 	if (!bPlacementValid && !Error.IsEmpty())
 	{
 		Line = Error.ToString() + TEXT("\n") + Line;

@@ -127,5 +127,9 @@ protected:
 	FVector GrapplePoint = FVector::ZeroVector;
 	double GrappleStartTime = 0.0;
 	double GrappleRestoreCorrectionTime = 0.0;
+
+	/** The movement caps air speed (Apex strafing); the grapple lifts that cap while it pulls */
+	float BaseMaxAirSpeed = -1.f;
+	double RestoreAirSpeedTime = 0.0;
 	double NextLocalUse = 0.0;
 };

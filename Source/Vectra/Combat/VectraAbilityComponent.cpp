@@ -18,6 +18,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
+#include "Vectra.h"
 
 UVectraAbilityComponent::UVectraAbilityComponent()
 {
@@ -78,13 +79,13 @@ void UVectraAbilityComponent::SetHero(uint8 NewHero)
 		Hero = NewHero;
 		StopGrapple(false);
 
-		// first pick: tactical ready, ultimate half charged. Switching later keeps any cooldown
+		// first pick: both ready. Switching later keeps any cooldown
 		// that's still running, so swapping characters can't be used to skip it
 		const float Now = GetServerTime();
 		if (bFirstPick)
 		{
 			TacticalReadyTime = Now;
-			UltimateReadyTime = Now + VectraHeroes::Get(Hero).UltimateCooldown * 0.5f;
+			UltimateReadyTime = Now;
 		}
 		else
 		{
@@ -193,8 +194,14 @@ FText UVectraAbilityComponent::GetHudText() const
 void UVectraAbilityComponent::UseTactical()
 {
 	AShooterCharacter* Character = GetCharacter();
-	if (!Character || Character->IsDead() || Character->IsDowned() || !VectraHeroes::IsValid(Hero))
+	UE_LOG(LogVectra, Log, TEXT("Ability: Q pressed (hero %d)"), (int32)Hero);
+	if (!Character || Character->IsDead() || Character->IsDowned())
 	{
+		return;
+	}
+	if (!VectraHeroes::IsValid(Hero))
+	{
+		Character->ClientNotice(TEXT("Pick a character first (H)"));
 		return;
 	}
 
@@ -227,8 +234,14 @@ void UVectraAbilityComponent::UseTactical()
 void UVectraAbilityComponent::UseUltimate()
 {
 	AShooterCharacter* Character = GetCharacter();
-	if (!Character || Character->IsDead() || Character->IsDowned() || !VectraHeroes::IsValid(Hero))
+	UE_LOG(LogVectra, Log, TEXT("Ability: Z pressed (hero %d)"), (int32)Hero);
+	if (!Character || Character->IsDead() || Character->IsDowned())
 	{
+		return;
+	}
+	if (!VectraHeroes::IsValid(Hero))
+	{
+		Character->ClientNotice(TEXT("Pick a character first (H)"));
 		return;
 	}
 
@@ -253,18 +266,23 @@ void UVectraAbilityComponent::ServerUseAbility_Implementation(bool bUltimate)
 	AShooterCharacter* Character = GetCharacter();
 	if (!Character || Character->IsDead() || Character->IsDowned() || !VectraHeroes::IsValid(Hero))
 	{
+		UE_LOG(LogVectra, Log, TEXT("Ability: server refused (no character picked on the server, dead or downed)"));
 		return;
 	}
 
 	const float Now = GetServerTime();
 	if ((bUltimate ? UltimateReadyTime : TacticalReadyTime) > Now + 0.25f)
 	{
+		UE_LOG(LogVectra, Log, TEXT("Ability: server says still cooling down"));
 		return;
 	}
 
-	if (ExecuteAbility(bUltimate))
+	const bool bUsed = ExecuteAbility(bUltimate);
+	UE_LOG(LogVectra, Log, TEXT("Ability: server ran %s for hero %d: %s"), bUltimate ? TEXT("ultimate") : TEXT("tactical"), (int32)Hero, bUsed ? TEXT("used") : TEXT("refused"));
+	if (bUsed)
 	{
 		const VectraHeroes::FHeroInfo& Info = VectraHeroes::Get(Hero);
+		Character->ClientNotice(bUltimate ? Info.Ultimate : Info.Tactical);
 		if (bUltimate)
 		{
 			UltimateReadyTime = Now + Info.UltimateCooldown;
@@ -583,6 +601,22 @@ void UVectraAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		TickGrapple(DeltaTime);
 	}
 
+	if (RestoreAirSpeedTime > 0.0 && GetWorld()->GetTimeSeconds() >= RestoreAirSpeedTime)
+	{
+		RestoreAirSpeedTime = 0.0;
+		if (const AShooterCharacter* Flyer = GetCharacter())
+		{
+			if (UVectraMovementComponent* Move = Flyer->GetVectraMovement())
+			{
+				Move->MaxAirSpeed = BaseMaxAirSpeed > 0.f ? BaseMaxAirSpeed : Move->MaxAirSpeed;
+			}
+		}
+		if (!bGrappling && GrappleRestoreCorrectionTime <= 0.0)
+		{
+			SetComponentTickInterval(0.25f);
+		}
+	}
+
 	// the server goes back to checking the client's movement a moment after a grapple
 	if (GrappleRestoreCorrectionTime > 0.0 && GetWorld()->GetTimeSeconds() >= GrappleRestoreCorrectionTime)
 	{
@@ -637,6 +671,17 @@ void UVectraAbilityComponent::StartGrapple(const FVector& Point)
 	// tick every frame while pulling
 	SetComponentTickInterval(0.f);
 
+	// lift the air-speed cap so the pull isn't clipped to strafing speed
+	if (UVectraMovementComponent* Move = Character->GetVectraMovement())
+	{
+		if (BaseMaxAirSpeed < 0.f)
+		{
+			BaseMaxAirSpeed = Move->MaxAirSpeed;
+		}
+		Move->MaxAirSpeed = FMath::Max(BaseMaxAirSpeed, 2600.f);
+		RestoreAirSpeedTime = 0.0;
+	}
+
 	// the pull is run on both machines; the server trusts the owner's position meanwhile so it
 	// doesn't snap them back for being a few frames apart
 	if (Character->HasAuthority() && !Character->IsLocallyControlled())
@@ -659,7 +704,6 @@ void UVectraAbilityComponent::StopGrapple(bool bBoost)
 		return;
 	}
 	bGrappling = false;
-	SetComponentTickInterval(0.25f);
 
 	AShooterCharacter* Character = GetCharacter();
 	if (!Character)
@@ -678,6 +722,10 @@ void UVectraAbilityComponent::StopGrapple(bool bBoost)
 	{
 		GrappleRestoreCorrectionTime = GetWorld()->GetTimeSeconds() + 0.6;
 	}
+
+	// keep the fling for a moment, then the normal air cap comes back
+	RestoreAirSpeedTime = GetWorld()->GetTimeSeconds() + 1.0;
+	SetComponentTickInterval(0.f);
 }
 
 void UVectraAbilityComponent::TickGrapple(float DeltaTime)
