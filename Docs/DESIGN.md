@@ -57,6 +57,17 @@ Owner: Jonah. This is the source of truth for what the game should be. If someth
 
 - Health, bandages and syringes; food and water.
 
+## Downed and revive (Apex-style; Claude's numbers, 2026-12-15, change any of them)
+
+- A lethal hit **knocks you down** instead of killing you, but only if someone can pick you up: a teammate who is still standing (online, not downed), or a **Quantum Suture Kit** in your own inventory. Otherwise you die as before.
+- Downed: you crawl slowly, can't jump, shoot, use items or open your inventory. A **bleed-out** pool lasts 30 s; hits drain it faster. Knocked again within 90 s of being picked up: 20 s, then 10 s.
+- **Teammates hold E** for 5 s to pick you up (Patch twice as fast; a reviver carrying a Suture Kit 1.5x faster). Your bleed-out pauses while they hold. They stand still and can't shoot while holding; letting go or moving away starts it over. You get up with 30 HP.
+- **Enemies hold E** for 3 s to finish you (or just shoot you). Finishing and reviving can race each other.
+- **Quantum Suture Kit**: while downed, hold E for 8 s to get yourself up (the kit is used). Rare; WB2 craft, med crates, military, vaults, cargo.
+- **Team wipe**: if nobody on your team is left standing and you have no kit, you die at once.
+- **Looting**: a downed body can't be looted. When it dies (bled out, finished, shot), everything drops in the death bag as usual. Logging off while downed kills you (no combat-logging).
+- Test: `Vectra.DownedTest 1`, `Vectra.KnockDown [n]`, `Vectra.GiveSutureKit [n]`, `Vectra.DownedStatus` (listen host console).
+
 ## Status
 
 See `Docs/DEVELOPMENT.md` → "Status".

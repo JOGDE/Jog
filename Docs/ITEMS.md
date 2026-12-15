@@ -165,6 +165,7 @@ Hold one and click to use it, like a bandage. You need a shield vest on. Test: `
 | Cloth Wrap Bandage | Common | 25 HP over 3 s |
 | Adrenaline Pen | Uncommon | +25 now, +15 over 3 s (sprint boost later, see Open questions) |
 | Medkit-Nano | Rare | +100 instantly |
+| Quantum Suture Kit | Rare | While downed, hold E 8 s to get yourself up (used up). Carrying one: you revive teammates 1.5x faster |
 | Phoenix Injector | Epic | Full HP and full shield over 6 s, plus food and water |
 | Tinned Stew, Trail Bar, Field Ration, Water Flask | | Food and water |
 
@@ -214,7 +215,7 @@ Nothing from the design was dropped. These parts aren't in the game yet, and eac
 4. **Utility vs. abilities.** Grapple Fuel Canister overlaps Vex's grapple, the Deployable Jump-Pad overlaps a character ability, and the Magnetic Grapple Harness and Overdrive Jetpack are movement (Astra's area). *Recommendation:* make Grapple Fuel a "refill your tactical cooldown" item and leave out the Jump-Pad, Harness and Jetpack so the characters stay special. Jetpack only if you want it, done with Astra.
 5. **Special gun tricks:** Jolt-X HUD disrupt, Valkyrie less recoil when moving, Rail-Spike pierce, Overclock spin-up, Arc-Welder chain beam, Harpoon tether, Kinetic-0 recoil jump, Cinder-7 burn, Apex-47 mid-air accuracy, and the legendary versions' extras. They have their stats and recoil now. *Recommendation:* add the tricks one gun at a time after you've played them.
 6. **Adrenaline Pen sprint boost** touches movement (Astra). *Recommendation:* add it as a 5 s speed buff with Astra.
-7. **Quantum Suture Kit** (revive). Downed and revive exist on teams. *Recommendation:* make it a faster revive / self-revive item.
+7. **Quantum Suture Kit** (revive): done. Downed, hold E 8 s to get yourself up (uses the kit); carrying one makes your teammate revives 1.5x faster. Rare, WB2 (1 Medkit-Nano, 1 Circuit Board, 2 Cordage, 15 Cloth, BP 250). See "Downed and revive" in `DESIGN.md`.
 8. **Weapon disassembly** (duplicates break down for 25/50/100 Flux-Core). The recycler thread is building this.
 9. **"Per match" and "final circle" airdrops.** Vectra has no match or circle. *Recommendation:* the thrown Airdrop Signal plus the cargo airship cover this.
 10. **Ammo per gun** (Light Rounds for Skitter and Buzzsaw, AP vs Dirty 5.56) is a guess. Tell me any you want changed.

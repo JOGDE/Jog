@@ -55,7 +55,7 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Guns use inventory ammo with reload; blueprints learned with Flux-Core (item id `scrap`), saved per month
 
 **Written, not compiled yet (PR #14 into `wip/survival-locks-teams-chars`)**
-- Health/healing: bandages, syringes, food, water; health/food/water bars; downed + revive on teams (30 s bleed-out, 5 s pick-up)
+- Health/healing: bandages, syringes, food, water; health/food/water bars; downed + revive (see DESIGN.md "Downed and revive": bleed-out 30/20/10 s, hold-E revive 5 s, hold-E finish 3 s, Quantum Suture Kit self-revive, team-wipe rule)
 - More guns with their own recoil patterns, shotgun pellets in a fixed pattern, headshots ×2, armor (head/chest/legs), Workbench 2 and 3
 - Storage boxes, sleeping bags + death screen to pick a bag, tool cupboard upkeep (10% of build cost/day) and decay
 - Teams (T to invite, team TC access), key locks and code locks with a keypad (L)

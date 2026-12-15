@@ -595,17 +595,37 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 				}
 				if (Character->IsDowned())
 				{
+					FString Line;
 					const float Revive = Character->GetReviveProgress();
-					return FText::FromString(Revive > 0.f
-						? FString::Printf(TEXT("BEING PICKED UP  %d%%"), FMath::RoundToInt(Revive * 100.f))
-						: FString::Printf(TEXT("DOWNED  -  bleeding out %d%%\nWait for a teammate"), FMath::RoundToInt(Character->GetDownedHealthPercent() * 100.f)));
-				}
-				if (const AShooterCharacter* Target = Character->GetFocusedDowned())
-				{
-					if (Target->GetReviveProgress() > 0.f)
+					const int32 Bleed = FMath::RoundToInt(Character->GetDownedHealthPercent() * 100.f);
+					const int32 SecondsLeft = FMath::CeilToInt(Character->GetDownedHealthPercent() * Character->GetBleedOutSeconds());
+					if (Revive > 0.f)
 					{
-						return FText::FromString(FString::Printf(TEXT("Picking up  %d%%"), FMath::RoundToInt(Target->GetReviveProgress() * 100.f)));
+						Line = Character->IsSelfReviving()
+							? FString::Printf(TEXT("PATCHING YOURSELF UP  %d%%"), FMath::RoundToInt(Revive * 100.f))
+							: FString::Printf(TEXT("BEING PICKED UP  %d%%"), FMath::RoundToInt(Revive * 100.f));
 					}
+					else if (Character->HasSutureKitLocal())
+					{
+						Line = FString::Printf(TEXT("DOWNED  -  bleeding out %d%% (%ds)\n[Hold E] Quantum Suture Kit"), Bleed, SecondsLeft);
+					}
+					else
+					{
+						Line = FString::Printf(TEXT("DOWNED  -  bleeding out %d%% (%ds)\nWait for a teammate"), Bleed, SecondsLeft);
+					}
+					if (Character->IsBeingFinished())
+					{
+						Line += FString::Printf(TEXT("\nBEING FINISHED  %d%%"), FMath::RoundToInt(Character->GetFinishProgress() * 100.f));
+					}
+					return FText::FromString(Line);
+				}
+				if (const AShooterCharacter* Target = Character->GetLocalHoldTarget())
+				{
+					const bool bMate = AShooterCharacter::AreTeammates(Character.Get(), Target);
+					const float Progress = bMate ? Target->GetReviveProgress() : Target->GetFinishProgress();
+					return FText::FromString(bMate
+						? FString::Printf(TEXT("Picking up  %d%%"), FMath::RoundToInt(Progress * 100.f))
+						: FString::Printf(TEXT("Finishing  %d%%"), FMath::RoundToInt(Progress * 100.f)));
 				}
 				return FText::GetEmpty();
 			})

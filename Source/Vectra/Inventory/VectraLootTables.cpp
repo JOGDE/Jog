@@ -128,6 +128,7 @@ namespace VectraLoot
 				MakePick(TEXT("bandage"),         12, 1, 3),
 				MakePick(TEXT("medical_syringe"),  8, 1, 2),
 				MakePick(TEXT("trauma_kit"),       2),
+				MakePick(TEXT("suture_kit"),       1),           // Quantum Suture Kit (self-revive)
 				MakePick(TEXT("scrap_battery"),    8, 1, 2),
 				MakePick(TEXT("shield_cell_bundle"), 3),
 				MakePick(TEXT("cloth"),            6, 10, 25),
@@ -146,6 +147,7 @@ namespace VectraLoot
 				MakePick(TEXT("metal_chestplate"),35),           // Kinetic Shield Vest
 				MakePick(TEXT("obsidian_helm"),   30),           // Ballistic Mask
 				MakePick(TEXT("trauma_kit"),      60),           // Medkit-Nano
+				MakePick(TEXT("suture_kit"),      20),           // Quantum Suture Kit (self-revive)
 				MakePick(TEXT("overcharge_core"), 45),           // shields
 				MakePick(TEXT("shield_cell_bundle"), 50, 1, 2),
 				// Vectra extras
@@ -176,6 +178,7 @@ namespace VectraLoot
 				MakePick(TEXT("apex_overcharger"),45),
 				MakePick(TEXT("apex_visor"),      45),
 				MakePick(TEXT("phoenix_injector"),90),
+				MakePick(TEXT("suture_kit"),      40),
 				MakePick(TEXT("overcharge_core"), 70, 1, 2),
 				// Vectra extras
 				MakePick(TEXT("rifle_ap"),        60, 45, 90),
@@ -202,6 +205,7 @@ namespace VectraLoot
 				MakePick(TEXT("apex_overcharger"),45),
 				MakePick(TEXT("apex_visor"),      45),
 				MakePick(TEXT("phoenix_injector"),90, 1, 2),
+				MakePick(TEXT("suture_kit"),      40),
 				MakePick(TEXT("overcharge_core"), 70, 1, 2),
 				MakePick(TEXT("valkyrie_m"),      40),
 				MakePick(TEXT("vulture_308"),     30),

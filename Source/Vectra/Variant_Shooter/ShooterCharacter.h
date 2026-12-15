@@ -211,8 +211,53 @@ protected:
 	UPROPERTY(Replicated)
 	float ReviveProgress = 0.0f;
 
-	/** Server: who is picking us up */
+	/** 0..1 while an enemy is finishing you off */
+	UPROPERTY(Replicated)
+	float FinishProgress = 0.0f;
+
+	/** Who is picking us up: 0 nobody, 1 a teammate, 2 ourselves (Quantum Suture Kit) */
+	UPROPERTY(ReplicatedUsing=OnRep_DownedAction)
+	uint8 ReviveKind = 0;
+
+	/** An enemy is holding E on us */
+	UPROPERTY(ReplicatedUsing=OnRep_DownedAction)
+	bool bBeingFinished = false;
+
+	/** The downed player we're holding E on (everyone sees it, for the kneel / finisher animation) */
+	UPROPERTY(ReplicatedUsing=OnRep_HelpTarget)
+	TObjectPtr<AShooterCharacter> HelpTarget;
+
+	UPROPERTY(Replicated)
+	bool bHelpIsFinish = false;
+
+	UFUNCTION()
+	void OnRep_DownedAction();
+
+	UFUNCTION()
+	void OnRep_HelpTarget();
+
+	/** Server: set/clear who we're holding E on */
+	void SetHelpTarget(AShooterCharacter* Target, bool bFinish);
+
+	/** Seconds the bleed-out pool lasts this time (30, shorter for quick re-knocks) */
+	UPROPERTY(Replicated)
+	float BleedOutSeconds = 30.0f;
+
+	/** Server: who is picking us up (can be ourselves with a Suture Kit) */
 	TWeakObjectPtr<AShooterCharacter> Reviver;
+
+	/** Server: the enemy finishing us */
+	TWeakObjectPtr<AShooterCharacter> Finisher;
+
+	/** Server: knocks in a row without a real recovery, and when we were last picked up */
+	int32 QuickDownCount = 0;
+	double LastRevivedTime = -1000.0;
+
+	/** Server: next time we check if anyone on our team is still standing */
+	double NextTeamCheckTime = 0.0;
+
+	/** Local: we're holding E on a downed player (or ourselves); move and fire are off */
+	TWeakObjectPtr<AShooterCharacter> LocalHoldTarget;
 
 	UFUNCTION()
 	void OnRep_Downed();
@@ -222,6 +267,18 @@ protected:
 	void EnterDowned();
 	void FinishRevive();
 	void TickDowned(float DeltaSeconds);
+	bool HasStandingTeammate() const;
+	bool HasSutureKit() const;
+
+	/** Server: whoever was picking us up / finishing us lets go (progress starts over) */
+	void ClearReviver();
+	void ClearFinisher();
+
+	/** Server: we let go of whoever we were holding E on */
+	void StopHelping();
+
+	/** Interact released: stop holding a revive / finish */
+	void DoInteractReleased();
 
 	// ---------- death screen / respawn ----------
 
@@ -353,8 +410,13 @@ protected:
 	/** Left click while holding a key lock or code lock */
 	bool TryAttachHeldLock();
 
+	/** Hold E on a downed player: teammates pick up, enemies finish. Target == this: Suture Kit self-revive */
 	UFUNCTION(Server, Reliable)
 	void ServerStartRevive(AShooterCharacter* Target);
+
+	/** Let go of E */
+	UFUNCTION(Server, Reliable)
+	void ServerStopRevive();
 
 	UFUNCTION(Server, Reliable)
 	void ServerEquipArmor(int32 Index);
@@ -519,6 +581,21 @@ public:
 	bool IsDowned() const { return bDowned; }
 	float GetDownedHealthPercent() const { return FMath::Clamp(DownedHealth / 100.0f, 0.0f, 1.0f); }
 	float GetReviveProgress() const { return ReviveProgress; }
+	float GetFinishProgress() const { return FinishProgress; }
+	bool IsSelfReviving() const { return ReviveKind == 2; }
+	bool IsBeingFinished() const { return bBeingFinished; }
+	float GetBleedOutSeconds() const { return BleedOutSeconds; }
+
+	/** Local: true while we hold E on a downed player or on ourselves */
+	bool IsHoldingRevive() const { return LocalHoldTarget.IsValid(); }
+	AShooterCharacter* GetLocalHoldTarget() const { return LocalHoldTarget.Get(); }
+	bool HasSutureKitLocal() const { return HasSutureKit(); }
+
+	/** Same team (by the replicated team list, so it works on clients too) */
+	static bool AreTeammates(const AShooterCharacter* A, const AShooterCharacter* B);
+
+	/** Item that lets a downed player pick themselves up */
+	static const FName SutureKitItem;
 
 	/** Downed teammate under the crosshair (local) */
 	AShooterCharacter* GetFocusedDowned() const { return FocusedDowned.Get(); }
@@ -693,6 +770,20 @@ protected:
 	/** Art hook (Astra): play the lying-down pose / get up. Runs on every machine */
 	UFUNCTION(BlueprintImplementableEvent, Category="Vectra|Sleeping")
 	void BP_OnSleepingChanged(bool bNowSleeping);
+
+	/** Art hook (Astra): knocked down / got back up or died (crawl pose on, off). Runs on every machine */
+	UFUNCTION(BlueprintImplementableEvent, Category="Vectra|Downed")
+	void BP_OnDownedChanged(bool bNowDowned);
+
+	/** Art hook (Astra): someone started or stopped picking us up (0 = nobody, 1 = teammate, 2 = ourselves with a Suture Kit)
+	 *  or finishing us (bFinishing). Runs on every machine */
+	UFUNCTION(BlueprintImplementableEvent, Category="Vectra|Downed")
+	void BP_OnDownedActionChanged(uint8 NewReviveKind, bool bFinishing);
+
+	/** Art hook (Astra): we started/stopped holding E on a downed player (kneel / finisher animation).
+	 *  Target is null when we let go. Runs on every machine */
+	UFUNCTION(BlueprintImplementableEvent, Category="Vectra|Downed")
+	void BP_OnHelpingDownedChanged(AShooterCharacter* Target, bool bFinishing);
 
 public:
 	// ---------- Vectra: health ----------

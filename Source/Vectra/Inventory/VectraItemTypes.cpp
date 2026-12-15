@@ -149,6 +149,8 @@ namespace VectraItems
 			MakeItem(TEXT("medical_syringe"), TEXT("Adrenaline Pen"),   3,    FLinearColor(0.85f, 0.20f, 0.20f)),
 			MakeItem(TEXT("phoenix_injector"), TEXT("Phoenix Injector"), 1,  FLinearColor(0.95f, 0.55f, 0.10f)),
 			MakeItem(TEXT("trauma_kit"),      TEXT("Medkit-Nano"),      2,    FLinearColor(0.85f, 0.85f, 0.25f)),
+			// downed: hold E to pick yourself up (used up); carrying one also makes you revive teammates faster
+			MakeItem(TEXT("suture_kit"),      TEXT("Quantum Suture Kit"), 1,  FLinearColor(0.30f, 0.90f, 0.75f)),
 
 			// shields: recharge the shield on your chest piece (hold and click, like meds)
 			MakeItem(TEXT("scrap_battery"),     TEXT("Scrap Battery"),      6, FLinearColor(0.35f, 0.60f, 0.95f)),
@@ -188,7 +190,7 @@ namespace VectraItems
 			{ TEXT("medical_syringe"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
 			// Rare
 			{ TEXT("valkyrie_m"), 2 }, { TEXT("jolt_x"), 2 }, { TEXT("vulture_308"), 2 }, { TEXT("deadeye_mk2"), 2 }, { TEXT("slag_hammer"), 2 }, { TEXT("kinetic_0"), 2 },
-			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },
+			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("suture_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },
 			// Epic
 			{ TEXT("apex_47"), 3 }, { TEXT("rail_spike"), 3 }, { TEXT("overclock_lmg"), 3 }, { TEXT("arc_welder"), 3 }, { TEXT("harpoon_x"), 3 },
 			{ TEXT("apex_overcharger"), 3 }, { TEXT("apex_visor"), 3 }, { TEXT("phoenix_injector"), 3 }, { TEXT("rail_slug"), 3 }, { TEXT("shaped_charge"), 3 }, { TEXT("drop_signal"), 3 },
