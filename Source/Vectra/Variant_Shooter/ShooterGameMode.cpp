@@ -16,6 +16,8 @@
 #include "ShooterCharacter.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Menu/VectraServerBrowserSubsystem.h"
+#include "World/VectraWorldState.h"
+#include "GameFramework/PlayerState.h"
 
 void AShooterGameMode::BeginPlay()
 {
@@ -47,10 +49,66 @@ void AShooterGameMode::BeginPlay()
 	// give the navmesh a moment to be ready, then scatter the loot
 	GetWorldTimerManager().SetTimer(InitialLootTimer, this, &AShooterGameMode::SpawnInitialLoot, 1.0f, false);
 
+	// the host's own party (logged in while the map loaded, before the world state existed)
+	GetWorldTimerManager().SetTimer(PartyTimer, this, &AShooterGameMode::ProcessPendingParties, 1.0f, false);
+
 	// trees, ore nodes and hemp
 	if (UVectraResourceSubsystem* Resources = GetWorld()->GetSubsystem<UVectraResourceSubsystem>())
 	{
 		Resources->SpawnInitialNodes();
+	}
+}
+
+FString AShooterGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	const FString Result = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+
+	const FString PartyId = UGameplayStatics::ParseOption(Options, TEXT("Party"));
+	if (NewPlayerController && !PartyId.IsEmpty())
+	{
+		FVectraPendingParty Pending;
+		Pending.Player = NewPlayerController;
+		Pending.PartyId = PartyId.Left(64);
+		Pending.bLeader = UGameplayStatics::HasOption(Options, TEXT("PartyLead"));
+		PendingParties.Add(Pending);
+	}
+	return Result;
+}
+
+void AShooterGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	ProcessPendingParties();
+}
+
+void AShooterGameMode::ProcessPendingParties()
+{
+	AVectraWorldState* WorldState = AVectraWorldState::Get(this);
+	if (!WorldState)
+	{
+		// try again shortly (a listen server's host logs in before BeginPlay)
+		if (PendingParties.Num() > 0 && !GetWorldTimerManager().IsTimerActive(PartyTimer))
+		{
+			GetWorldTimerManager().SetTimer(PartyTimer, this, &AShooterGameMode::ProcessPendingParties, 1.0f, false);
+		}
+		return;
+	}
+
+	for (int32 i = PendingParties.Num() - 1; i >= 0; --i)
+	{
+		const FVectraPendingParty Pending = PendingParties[i];
+		APlayerController* PC = Pending.Player.Get();
+		if (!PC)
+		{
+			PendingParties.RemoveAt(i);
+			continue;
+		}
+		if (!PC->PlayerState)
+		{
+			continue;
+		}
+		PendingParties.RemoveAt(i);
+		WorldState->JoinParty(UVectraBuildingSubsystem::GetPlayerIdFromState(PC->PlayerState), PC->PlayerState->GetPlayerName(), Pending.PartyId, Pending.bLeader);
 	}
 }
 

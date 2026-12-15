@@ -16,7 +16,8 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - UE 5.7, Visual Studio 2022. Open `Vectra.uproject`; it offers to rebuild the module.
 - C++ body-only changes can use **Live Coding** (Ctrl+Alt+F11 in the editor). Header/constructor changes need a full rebuild (close the editor, then reopen the project, or build `VectraEditor` in Visual Studio).
 - Logs: `Saved/Logs/Vectra.log`.
-- Dedicated servers need a **source build of Unreal** (the launcher build can't build server targets).
+- Dedicated servers need a **source build of Unreal** (the launcher build can't build server targets). How to build, package, host and register one: `Docs/online-server.md`.
+- Steam: the game uses OnlineSubsystemSteam + Steam Sockets (dev App ID 480). Steam switches itself off in the editor, so PIE falls back to the Null subsystem (LAN) and IP networking. Friends and parties only work in a packaged/Standalone game with Steam running; `-nosteam` forces LAN mode.
 
 ## Code layout (`Source/Vectra`)
 
@@ -31,7 +32,7 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
 | `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts, Esc menu. Main menu (`SVectraMainMenu`) |
 | `Combat/` | Gun stats + recoil patterns, armor, the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
-| `Menu/` | Main menu: `AVectraMenuGameMode` / controller, `UVectraServerBrowserSubsystem` (find / join / host / advertise via online sessions), `UVectraProfileSubsystem` (local coins, owned + equipped skins, name, mouse) |
+| `Menu/` | Main menu: `AVectraMenuGameMode` / controller, `UVectraServerBrowserSubsystem` (find / join / host / advertise via online sessions), `UVectraProfileSubsystem` (local coins, owned + equipped skins, name, mouse), `UVectraPartySubsystem` (Steam friends, party = Steam lobby, follow the leader, `?Party=` login option) |
 | `Cosmetics/` | Skin catalog (`FVectraSkinRow` data table + placeholder list), `UVectraCosmeticsComponent` (wears the skin, replicated) |
 | `World/` | POI markers, `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
 
@@ -63,11 +64,11 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
 - Compass strip at the top of the HUD (degrees, north = top of the map = world -Y) and a map on M (`UI/SVectraMapPanel`): biomes from the map's biome grid, A-H/1-8 squares, outposts, you and visible teammates. Left click pings, right click marks the team base (one per team), click a ping to remove it. Pings are shared with your team (owner-only replication), show on the compass with distance, and are saved
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
-- Main menu (`Lvl_MainMenu`, made with `Tools/Menu/vectra_make_menu_map.py`): Play = server browser (LAN search, direct connect by IP, recent servers, host a game), skin shop, settings (name, mouse sensitivity, video), quit. Esc (F10 in the editor) in game: resume / leave server / quit. Skins per character bought with coins earned by playing (25 per 10 min, 150 per wipe played an hour; `VectraGiveCoins` dev command); saved on the player's PC for now
+- Main menu (`Lvl_MainMenu`, made with `Tools/Menu/vectra_make_menu_map.py`): Play = server browser (Steam internet list, LAN in the editor, direct connect, played before, host a game), party (Steam friends: invite, follow the leader, auto-team on the server), skin shop, settings (name, mouse sensitivity, video), quit. Esc (F10 in the editor) in game: resume / leave server / quit. Skins per character bought with coins earned by playing (25 per 10 min, 150 per wipe played an hour; `VectraGiveCoins` dev command); saved on the player's PC for now
 
 **Still to do**
 - Compile + 2-player test of all of the above
 - Art (Astra): terrain textures, trees, grass, rocks, real models for workbench/furnace/boxes, real outpost buildings
 - Run `vectra_make_wipe_maps.py` in the editor to make `Lvl_Vectra_W2`/`_W3` (check the landscape material: a world-space colour map won't rotate with the land)
-- Online backend (Steam or EOS) for an internet server list and server-side skin ownership; menu styling and skin art (Astra)
+- Steam: test friends/parties on two PCs; own App ID + Steamworks server registration (Jonah, see `Docs/online-server.md`); server-side skin ownership; menu styling and skin art (Astra)
 - Sleeping pose/animation (Astra), Replication Graph or Iris for 300 players, load testing on a real server

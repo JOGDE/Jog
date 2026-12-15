@@ -286,6 +286,152 @@ void AVectraWorldState::LeaveTeam(AShooterCharacter* Player)
 	}
 }
 
+void AVectraWorldState::NoticeTo(const FString& PlayerId, const FString& Message) const
+{
+	if (AShooterCharacter* Character = FindCharacter(GetWorld(), PlayerId))
+	{
+		Character->ClientNotice(Message);
+	}
+}
+
+void AVectraWorldState::JoinParty(const FString& PlayerId, const FString& PlayerName, const FString& PartyId, bool bPartyLeader)
+{
+	if (!HasAuthority() || PlayerId.IsEmpty() || PartyId.IsEmpty())
+	{
+		return;
+	}
+
+	if (!PlayerName.IsEmpty())
+	{
+		KnownNames.Add(PlayerId, PlayerName);
+	}
+	if (bPartyLeader)
+	{
+		PartyLeaders.Add(PlayerId);
+	}
+	TArray<FString>& Party = PartyMembers.FindOrAdd(PartyId);
+	Party.AddUnique(PlayerId);
+
+	// the party's team: whichever team another party member is on
+	int32 PartyTeamId = 0;
+	for (const FString& Other : Party)
+	{
+		if (Other != PlayerId)
+		{
+			if (const FVectraTeam* Team = FindTeamOf(Other))
+			{
+				PartyTeamId = Team->Id;
+				break;
+			}
+		}
+	}
+
+	const FVectraTeam* Mine = FindTeamOf(PlayerId);
+	if (Mine)
+	{
+		if (PartyTeamId != 0 && PartyTeamId != Mine->Id)
+		{
+			NoticeTo(PlayerId, TEXT("You're still on your team from before. Leave it (inventory) and ask your party to invite you with T."));
+		}
+		// otherwise the rest of the party joins our team as they arrive
+		return;
+	}
+
+	// nobody has a team yet: make one with a party member who is already here (and not on a team)
+	if (PartyTeamId == 0)
+	{
+		FString Partner;
+		for (const FString& Other : Party)
+		{
+			if (Other != PlayerId && !FindTeamOf(Other))
+			{
+				Partner = Other;
+				break;
+			}
+		}
+		if (Partner.IsEmpty())
+		{
+			return;   // first one here: wait for the others
+		}
+
+		// the party leader leads the team (if they're one of the two)
+		const FString& Leader = PartyLeaders.Contains(PlayerId) ? PlayerId : Partner;
+		const FString& Second = (Leader == PlayerId) ? Partner : PlayerId;
+
+		FVectraTeam NewTeam;
+		NewTeam.Id = NextTeamId++;
+		NewTeam.Leader = Leader;
+		for (const FString& Id : { Leader, Second })
+		{
+			FVectraTeamMember Member;
+			Member.Id = Id;
+			Member.Name = KnownNames.FindRef(Id);
+			Member.Hero = SoloHeroes.FindRef(Id);
+			SoloHeroes.Remove(Id);
+			// one of each character per team
+			if (Member.Hero != VectraHeroes::None && NewTeam.Members.ContainsByPredicate([&Member](const FVectraTeamMember& M) { return M.Hero == Member.Hero; }))
+			{
+				Member.Hero = VectraHeroes::None;
+				NoticeTo(Id, TEXT("Someone in your party already plays your character: pick another (H)"));
+			}
+			NewTeam.Members.Add(Member);
+		}
+		Teams.Add(NewTeam);
+
+		PushHeroToCharacter(Leader);
+		PushHeroToCharacter(Second);
+		PendingInvites.Remove(Leader);
+		PendingInvites.Remove(Second);
+		ForceNetUpdate();
+
+		NoticeTo(Leader, FString::Printf(TEXT("Your party is a team: %s joined"), *KnownNames.FindRef(Second)));
+		NoticeTo(Second, TEXT("Your party is a team"));
+		UE_LOG(LogTemp, Log, TEXT("Vectra party %s: team %d made (%s + %s)"), *PartyId, NewTeam.Id, *Leader, *Second);
+		return;
+	}
+
+	// join the party's team
+	FVectraTeam* Team = nullptr;
+	for (FVectraTeam& T : Teams)
+	{
+		if (T.Id == PartyTeamId)
+		{
+			Team = &T;
+			break;
+		}
+	}
+	if (!Team)
+	{
+		return;
+	}
+	if (Team->Members.Num() >= MaxTeamSize)
+	{
+		NoticeTo(PlayerId, TEXT("Your party's team is full"));
+		return;
+	}
+
+	FVectraTeamMember Member;
+	Member.Id = PlayerId;
+	Member.Name = KnownNames.FindRef(PlayerId);
+	Member.Hero = SoloHeroes.FindRef(PlayerId);
+	SoloHeroes.Remove(PlayerId);
+	if (Member.Hero != VectraHeroes::None && Team->Members.ContainsByPredicate([&Member](const FVectraTeamMember& M) { return M.Hero == Member.Hero; }))
+	{
+		Member.Hero = VectraHeroes::None;
+		NoticeTo(PlayerId, TEXT("Someone in your party already plays your character: pick another (H)"));
+	}
+
+	for (const FVectraTeamMember& M : Team->Members)
+	{
+		NoticeTo(M.Id, FString::Printf(TEXT("%s (party) joined your team"), *Member.Name));
+	}
+	Team->Members.Add(Member);
+	PendingInvites.Remove(PlayerId);
+	PushHeroToCharacter(PlayerId);
+	ForceNetUpdate();
+	NoticeTo(PlayerId, TEXT("You joined your party's team"));
+}
+
 FString AVectraWorldState::GetPendingInviter(const FString& PlayerId) const
 {
 	const FString* Inviter = PendingInvites.Find(PlayerId);

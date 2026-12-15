@@ -12,6 +12,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "OnlineSubsystem.h"
+#include "OnlineSubsystemNames.h"
+#include "OnlineSubsystemUtils.h"
+#include "Interfaces/OnlineIdentityInterface.h"
 
 const FName UVectraProfileSubsystem::CoinsId(TEXT("Coins"));
 
@@ -218,6 +222,17 @@ FString UVectraProfileSubsystem::GetPlayerName() const
 	if (Profile && !Profile->PlayerName.IsEmpty())
 	{
 		return Profile->PlayerName;
+	}
+
+	// with Steam: the Steam name
+	const IOnlineSubsystem* OSS = Online::GetSubsystem(GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr);
+	if (OSS && OSS->GetSubsystemName() == STEAM_SUBSYSTEM && OSS->GetIdentityInterface().IsValid())
+	{
+		const FString SteamName = OSS->GetIdentityInterface()->GetPlayerNickname(0);
+		if (!SteamName.IsEmpty())
+		{
+			return SteamName.Left(20);
+		}
 	}
 	return FPlatformProcess::ComputerName();
 }

@@ -44,10 +44,14 @@ enum class EVectraBrowserState : uint8
 
 /**
  *  Uses Unreal's online subsystem (sessions), so the backend is a config switch, not new code:
- *  - now: the Null subsystem, which finds servers on the local network (LAN), plus direct connect by IP
- *  - later: Steam or EOS: enable the plugin, set [OnlineSubsystem] DefaultPlatformService in
- *    DefaultEngine.ini and set bLanOnly=False below. Search, join and advertising stay the same.
- *    A list from our own master server could be added as a second source in FindServers.
+ *  - in the game: Steam. Internet servers come from Steam's server list; dedicated servers and
+ *    players hosting register there (see [OnlineSubsystemSteam] in DefaultEngine.ini)
+ *  - in the editor (Steam switches itself off there) or with -nosteam: the Null subsystem, which finds
+ *    servers on the local network (LAN), plus direct connect by IP
+ *  A list from our own master server could be added as a second source in FindServers.
+ *
+ *  Parties (UVectraPartySubsystem) hook in here: every join carries the party id, and the party
+ *  leader's joins are passed on so the party follows.
  *
  *  Servers (dedicated or a player hosting) advertise themselves from AShooterGameMode::BeginPlay and
  *  refresh their player count and wipe timer every RefreshSeconds.
@@ -69,9 +73,9 @@ public:
 	UPROPERTY(Config)
 	FString HostMap = TEXT("/Game/Vectra/Maps/Lvl_Vectra");
 
-	/** Only LAN until a real online backend is set up */
+	/** True = never search the internet, even with Steam running */
 	UPROPERTY(Config)
-	bool bLanOnly = true;
+	bool bLanOnly = false;
 
 	/** Servers update their player count and wipe timer this often */
 	UPROPERTY(Config)
@@ -106,6 +110,13 @@ public:
 	void LeaveSession();
 
 	EVectraBrowserState GetState() const { return State; }
+
+	/** True when an internet backend (Steam) is running; false = LAN only (editor, -nosteam) */
+	bool UsesOnlineBackend() const;
+
+	/** The server we're connected to or connecting to (empty in the menu) */
+	const FString& GetCurrentServerAddress() const { return CurrentServerAddress; }
+	const FString& GetCurrentServerName() const { return CurrentServerName; }
 
 	/** "Searching...", "Join failed: ..." etc. for the menu; empty when there's nothing to say */
 	const FString& GetStatus() const { return Status; }
@@ -157,6 +168,9 @@ protected:
 	FString PendingHostName;
 	int32 PendingHostMaxPlayers = 0;
 	bool bPendingHostLan = true;
+
+	FString CurrentServerAddress;
+	FString CurrentServerName;
 
 	TWeakObjectPtr<UWorld> AdvertisedWorld;
 	FTimerHandle RefreshTimer;
