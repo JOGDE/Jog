@@ -149,6 +149,10 @@ public:
 	UPROPERTY(Replicated)
 	int32 WipeNumber = 1;
 
+	/** UTC unix time this wipe started (server browser: "wiped 2d ago") */
+	UPROPERTY(Replicated)
+	int64 WipeStartUnix = 0;
+
 	/** "6d 4h 12m" */
 	FString GetWipeCountdownText() const;
 

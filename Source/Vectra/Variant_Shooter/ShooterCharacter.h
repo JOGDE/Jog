@@ -18,6 +18,7 @@ class UVectraBuildComponent;
 class UVectraGatherComponent;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
+class UVectraCosmeticsComponent;
 class AVectraReconDrone;
 class UVectraCraftingComponent;
 class UVectraInventoryComponent;
@@ -65,6 +66,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** The character picked (Vex, Warden...): Q / Z abilities and passive */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraAbilityComponent* AbilityComponent;
+
+	/** The skin this player wears (from their profile, replicated to everyone) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraCosmeticsComponent* CosmeticsComponent;
 
 	/** Worn armor: slot 0 head, 1 chest, 2 legs */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -120,6 +125,9 @@ protected:
 
 	UPROPERTY(Transient)
 	UInputAction* VectraMapAction;
+	/** Esc (F10 in the editor, where Esc stops play): closes windows, or opens the pause menu */
+	UPROPERTY(Transient)
+	UInputAction* VectraPauseAction;
 
 	/** Hotbar slot in hand (-1 = nothing). Server-owned */
 	UPROPERTY(Replicated)
@@ -141,6 +149,7 @@ protected:
 	bool bInventoryOpen = false;
 	bool bHeroSelectOpen = false;
 	bool bMapOpen = false;
+	bool bPauseMenuOpen = false;
 	TWeakObjectPtr<AActor> LockPanelTarget;
 	bool bLockPanelSetMode = false;
 	TWeakObjectPtr<AShooterCharacter> FocusedDowned;
@@ -336,6 +345,7 @@ protected:
 	void DoMap();
 	void DoLockMenu();
 	void DoTeamInvite();
+	void DoPauseMenu();
 
 	/** Left click while holding a key lock or code lock */
 	bool TryAttachHeldLock();
@@ -590,6 +600,15 @@ protected:
 
 public:
 
+	// ---------- Vectra: pause menu (resume / leave server / quit) ----------
+
+	bool IsPauseMenuOpen() const { return bPauseMenuOpen; }
+	void SetPauseMenuOpen(bool bOpen);
+
+	/** Disconnects (or stops hosting) and goes back to the main menu */
+	void LeaveServer();
+
+	UVectraCosmeticsComponent* GetCosmeticsComponent() const { return CosmeticsComponent; }
 
 	UFUNCTION(Server, Reliable)
 	void ServerPickHero(uint8 Hero);

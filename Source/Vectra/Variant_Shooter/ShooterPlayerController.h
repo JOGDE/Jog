@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Cosmetics/VectraSkinTypes.h"
 #include "ShooterPlayerController.generated.h"
 
 class UInputMappingContext;
@@ -92,6 +93,16 @@ protected:
 
 	/** Server: sleeping bag / beacon picked on the death screen (0 = random beach) */
 	int32 PendingRespawnBagId = 0;
+
+	/** Server: the skins this player wears (sent by their client from the local profile) */
+	TArray<FVectraEquippedSkin> EquippedSkins;
+
+	/** Client -> server: my skins, once when I join (the shop is only in the main menu) */
+	UFUNCTION(Server, Reliable)
+	void ServerSetEquippedSkins(const TArray<FVectraEquippedSkin>& Skins);
+
+	/** Server: dresses the body we control in our skins */
+	void ApplySkinsToPawn(APawn* InPawn);
 
 public:
 

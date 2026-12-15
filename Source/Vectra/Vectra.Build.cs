@@ -20,7 +20,10 @@ public class Vectra : ModuleRules
 			"UMG",
 			"Slate",
 			"SlateCore", "CoreOnline",
-			"NavigationSystem"
+			"NavigationSystem",
+			// server browser (sessions): Null subsystem now, Steam / EOS later by config
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });

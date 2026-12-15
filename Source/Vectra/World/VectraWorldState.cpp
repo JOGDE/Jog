@@ -51,6 +51,7 @@ void AVectraWorldState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AVectraWorldState, Teams);
 	DOREPLIFETIME(AVectraWorldState, WipeEndUnix);
 	DOREPLIFETIME(AVectraWorldState, WipeNumber);
+	DOREPLIFETIME(AVectraWorldState, WipeStartUnix);
 }
 
 AVectraWorldState* AVectraWorldState::Get(const UObject* WorldContext)

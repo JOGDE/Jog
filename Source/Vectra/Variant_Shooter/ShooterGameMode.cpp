@@ -15,10 +15,17 @@
 #include "EngineUtils.h"
 #include "ShooterCharacter.h"
 #include "Building/VectraBuildingSubsystem.h"
+#include "Menu/VectraServerBrowserSubsystem.h"
 
 void AShooterGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// list this server in the server browser (dedicated servers and players hosting)
+	if (UVectraServerBrowserSubsystem* Browser = UVectraServerBrowserSubsystem::Get(this))
+	{
+		Browser->AdvertiseServer(GetWorld());
+	}
 
 	// the Shooter template's "0 | 0" team score sits where the compass is, and Vectra has no
 	// team scores: only shown if bShowTemplateScore is ticked on the game mode

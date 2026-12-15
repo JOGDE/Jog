@@ -35,6 +35,9 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Combat/VectraAbilityComponent.h"
+#include "Cosmetics/VectraCosmeticsComponent.h"
+#include "Menu/VectraProfileSubsystem.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Combat/VectraReconDrone.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraHeroTypes.h"
@@ -68,6 +71,7 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
 	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
 	AbilityComponent = CreateDefaultSubobject<UVectraAbilityComponent>(TEXT("AbilityComponent"));
+	CosmeticsComponent = CreateDefaultSubobject<UVectraCosmeticsComponent>(TEXT("CosmeticsComponent"));
 
 	// head, chest, legs
 	WearInventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("WearInventory"));
@@ -262,6 +266,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		EnhancedInputComponent->BindAction(VectraLockMenuAction, ETriggerEvent::Started, this, &AShooterCharacter::DoLockMenu);
 		EnhancedInputComponent->BindAction(VectraTeamInviteAction, ETriggerEvent::Started, this, &AShooterCharacter::DoTeamInvite);
 		EnhancedInputComponent->BindAction(VectraMapAction, ETriggerEvent::Started, this, &AShooterCharacter::DoMap);
+		EnhancedInputComponent->BindAction(VectraPauseAction, ETriggerEvent::Started, this, &AShooterCharacter::DoPauseMenu);
 	}
 
 }
@@ -345,7 +350,10 @@ void AShooterCharacter::DoAim(float Yaw, float Pitch)
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
-		Super::DoAim(Yaw, Pitch);
+		// mouse sensitivity from the main menu's settings (look input is local only)
+		const UVectraProfileSubsystem* Profile = IsLocallyControlled() ? UVectraProfileSubsystem::Get(this) : nullptr;
+		const float Sensitivity = Profile ? Profile->GetMouseSensitivity() : 1.f;
+		Super::DoAim(Yaw * Sensitivity, Pitch * Sensitivity);
 	}
 }
 
@@ -908,6 +916,7 @@ void AShooterCharacter::EnsureInventoryInput()
 	MakeAction(VectraLockMenuAction, TEXT("IA_Vectra_LockMenu"));
 	MakeAction(VectraTeamInviteAction, TEXT("IA_Vectra_TeamInvite"));
 	MakeAction(VectraMapAction, TEXT("IA_Vectra_Map"));
+	MakeAction(VectraPauseAction, TEXT("IA_Vectra_Pause"));
 
 	if (VectraHotbarActions.Num() == 0)
 	{
@@ -936,6 +945,9 @@ void AShooterCharacter::EnsureInventoryInput()
 		VectraInventoryContext->MapKey(VectraLockMenuAction, EKeys::L);
 		VectraInventoryContext->MapKey(VectraTeamInviteAction, EKeys::T);
 		VectraInventoryContext->MapKey(VectraMapAction, EKeys::M);
+		VectraInventoryContext->MapKey(VectraPauseAction, EKeys::Escape);
+		VectraInventoryContext->MapKey(VectraPauseAction, EKeys::F10);
+		VectraInventoryContext->MapKey(VectraPauseAction, EKeys::Gamepad_Special_Left);
 
 		const FKey HotbarKeys[6] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
@@ -2492,6 +2504,54 @@ void AShooterCharacter::DoUltimate()
 	AbilityComponent->UseUltimate();
 }
 
+void AShooterCharacter::DoPauseMenu()
+{
+	// Esc first closes whatever window is open, Rust-style; with nothing open it's the pause menu
+	if (!bPauseMenuOpen && (bInventoryOpen || bHeroSelectOpen || bMapOpen || LockPanelTarget.IsValid()))
+	{
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+		if (bMapOpen)
+		{
+			SetMapOpen(false);
+		}
+		CloseLockPanel();
+		bHeroSelectOpen = false;
+		RefreshMouseMode();
+		return;
+	}
+	SetPauseMenuOpen(!bPauseMenuOpen);
+}
+
+void AShooterCharacter::SetPauseMenuOpen(bool bOpen)
+{
+	// the game keeps running behind it (it's multiplayer); you just stop shooting
+	if (bOpen)
+	{
+		DoStopFiring();
+	}
+	bPauseMenuOpen = bOpen;
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::LeaveServer()
+{
+	bPauseMenuOpen = false;
+	if (UVectraProfileSubsystem* Profile = UVectraProfileSubsystem::Get(this))
+	{
+		Profile->Save();
+	}
+
+	// "disconnect" sends a client back to the main menu (the default map); a host stops its server.
+	// Logging off alive leaves a sleeper, same as closing the game.
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->ConsoleCommand(TEXT("disconnect"));
+	}
+}
+
 void AShooterCharacter::DoHeroSelect()
 {
 	if (bPilotingDrone)
@@ -2643,7 +2703,7 @@ void AShooterCharacter::GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) con
 
 bool AShooterCharacter::IsAnyWindowOpen() const
 {
-	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || LockPanelTarget.IsValid())
+	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || bPauseMenuOpen || LockPanelTarget.IsValid())
 	{
 		return true;
 	}

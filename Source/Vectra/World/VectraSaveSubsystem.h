@@ -51,6 +51,9 @@ public:
 	bool bSaveInEditor = true;
 
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+	/** Not on the main menu map: nothing to save or wipe there */
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 
