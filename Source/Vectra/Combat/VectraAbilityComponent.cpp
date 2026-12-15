@@ -294,8 +294,8 @@ void UVectraAbilityComponent::ServerUseAbility_Implementation(bool bUltimate)
 	}
 }
 
-/** How far the grapple reaches (Jonah asked for more than the first 40 m) */
-static constexpr float VectraGrappleRange = 6000.f;
+/** How far the grapple reaches (100 m, Jonah's call) */
+static constexpr float VectraGrappleRange = 10000.f;
 
 bool UVectraAbilityComponent::FindGrappleTarget(FVector& OutPoint) const
 {
@@ -654,8 +654,9 @@ void UVectraAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 namespace VectraGrapple
 {
-	constexpr float PullSpeed = 2300.f;      // cm/s toward the hook
-	constexpr float MaxTime = 2.8f;          // seconds before it lets go (enough to cover the full 60 m)
+	constexpr float PullSpeed = 1600.f;      // cm/s toward the hook (Jonah: a bit slower)
+	constexpr float SideSpeed = 650.f;       // cm/s you can steer left / right with A / D while pulled
+	constexpr float MaxTime = 7.5f;          // seconds before it lets go (enough to cover the full 100 m)
 	constexpr float ReleaseDistance = 180.f; // close enough: let go with a hop
 }
 
@@ -766,7 +767,19 @@ void UVectraAbilityComponent::TickGrapple(float DeltaTime)
 	}
 
 	// steer straight at the hook; a bit of extra lift counters gravity for the next frame
-	const FVector Pull = ToPoint / Distance * VectraGrapple::PullSpeed + FVector(0.f, 0.f, 60.f);
+	const FVector PullDir = ToPoint / Distance;
+	FVector Pull = PullDir * VectraGrapple::PullSpeed + FVector(0.f, 0.f, 60.f);
+
+	// A / D swing you a little to the side (the pull keeps bending you back toward the hook).
+	// Uses the movement input the server also gets from the client, so both sides agree
+	if (const UVectraMovementComponent* Move = Character->GetVectraMovement())
+	{
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, PullDir).GetSafeNormal();
+		const FVector Accel = Move->GetCurrentAcceleration();
+		const float MaxAccel = FMath::Max(Move->GetMaxAcceleration(), 1.f);
+		const float Side = FMath::Clamp(FVector::DotProduct(Accel, Right) / MaxAccel, -1.f, 1.f);
+		Pull += Right * Side * VectraGrapple::SideSpeed;
+	}
 	Character->LaunchCharacter(Pull, true, true);
 }
 
