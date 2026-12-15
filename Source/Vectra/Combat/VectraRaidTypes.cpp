@@ -43,7 +43,7 @@ namespace VectraRaid
 
 			S = FVectraThrownStats();
 			S.Item = TEXT("slag_flask");
-			S.Fuse = 2.5f; S.Damage = 60.f; S.PlayerDamage = 55.f; S.Radius = 200.f; S.Speed = 1500.f;
+			S.Fuse = 2.5f; S.Damage = 60.f; S.PlayerDamage = 55.f; S.Radius = 200.f; S.Speed = 1500.f; S.bBlowOnStructures = true;
 			S.Scale = FVector(0.16f, 0.16f, 0.22f); S.Color = FLinearColor(0.85f, 0.35f, 0.05f);
 			Table.Add(S);
 

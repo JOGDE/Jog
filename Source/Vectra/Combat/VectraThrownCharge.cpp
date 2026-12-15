@@ -4,6 +4,7 @@
 #include "Building/VectraBuildingPiece.h"
 #include "Crafting/VectraStorageBox.h"
 #include "Crafting/VectraSleepingBag.h"
+#include "Crafting/VectraDeployable.h"
 #include "ShooterCharacter.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -97,6 +98,7 @@ void AVectraThrownCharge::BeginPlay()
 	Super::BeginPlay();
 
 	Movement->OnProjectileStop.AddDynamic(this, &AVectraThrownCharge::OnStopped);
+	Movement->OnProjectileBounce.AddDynamic(this, &AVectraThrownCharge::OnBounced);
 
 	// look from the item (clients only know the item id)
 	if (const FVectraThrownStats* Look = VectraRaid::FindThrown(ChargeItem))
@@ -135,6 +137,22 @@ void AVectraThrownCharge::OnStopped(const FHitResult& Hit)
 	if (Thrown.BurnSeconds > 0.f)
 	{
 		StartBurning();
+	}
+}
+
+void AVectraThrownCharge::OnBounced(const FHitResult& Hit, const FVector& ImpactVelocity)
+{
+	// Slag-Flask: shatters on a wall, door, deployable or player instead of bouncing back at the thrower
+	if (!HasAuthority() || bStopped || !Thrown.bBlowOnStructures)
+	{
+		return;
+	}
+
+	const AActor* HitActor = Hit.GetActor();
+	if (HitActor && (HitActor->IsA<AVectraBuildingPiece>() || HitActor->IsA<APawn>() || Cast<IVectraDeployable>(HitActor)))
+	{
+		bStopped = true;
+		Explode();
 	}
 }
 

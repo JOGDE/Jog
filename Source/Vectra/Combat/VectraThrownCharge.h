@@ -38,6 +38,9 @@ protected:
 	UFUNCTION()
 	void OnStopped(const FHitResult& Hit);
 
+	UFUNCTION()
+	void OnBounced(const FHitResult& Hit, const FVector& ImpactVelocity);
+
 	void StartBurning();
 	void BurnTick();
 

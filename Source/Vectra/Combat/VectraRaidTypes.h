@@ -28,6 +28,7 @@ struct FVectraThrownStats
 	bool bGravity = true;
 	bool bSticks = false;       // stops and holds on to the first thing it hits
 	bool bImpact = false;       // blows on the first hit (rockets)
+	bool bBlowOnStructures = false; // bounces off the ground, but blows when it hits a wall, door, deployable or player
 	float BurnSeconds = 0.f;    // > 0: sets a fire instead of (or after) the blast
 	float BurnBuildingDps = 0.f; // to wood/twig pieces and wooden deployables
 	float BurnPlayerDps = 0.f;  // 100-HP scale
