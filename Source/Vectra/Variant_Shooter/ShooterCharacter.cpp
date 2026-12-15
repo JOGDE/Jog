@@ -94,6 +94,7 @@ void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME_CONDITION(AShooterCharacter, RespawnOptions, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, PendingInviteFrom, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, TeamPings, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, TeammateSpots, COND_OwnerOnly);
 	DOREPLIFETIME(AShooterCharacter, bSleeping);
 	DOREPLIFETIME(AShooterCharacter, SleeperName);
 }
@@ -2548,6 +2549,14 @@ void AShooterCharacter::SetMapOpen(bool bOpen)
 	}
 	bMapOpen = bOpen;
 	RefreshMouseMode();
+}
+
+void AShooterCharacter::SetTeammateSpots(const TArray<FVectraTeammateSpot>& InSpots)
+{
+	if (HasAuthority())
+	{
+		TeammateSpots = InSpots;
+	}
 }
 
 void AShooterCharacter::SetTeamPings(const TArray<FVectraMapPing>& InPings)

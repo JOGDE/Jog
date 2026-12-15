@@ -68,6 +68,23 @@ struct FVectraMapPing
 	FString Key;
 };
 
+/** Where a teammate is, for the map (sent only to their team, every second) */
+USTRUCT()
+struct FVectraTeammateSpot
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Name;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	/** 0 = up, 1 = downed, 2 = asleep (logged off) */
+	UPROPERTY()
+	uint8 State = 0;
+};
+
 /** A player that isn't on a team still has a character picked */
 USTRUCT()
 struct FVectraSoloHero
@@ -139,6 +156,9 @@ public:
 	void PushPings() const;
 
 	void ExportPings(TArray<FVectraMapPing>& Out) const;
+
+	/** Server, every second: tells each team member where the rest of the team is */
+	void PushTeammateSpots();
 	void ImportPings(const TArray<FVectraMapPing>& In);
 
 	// ---------- wipes ----------
@@ -158,6 +178,7 @@ public:
 	void ImportTeams(const TArray<FVectraTeam>& InTeams, const TArray<FVectraSoloHero>& InSolo);
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void BeginPlay() override;
 
 protected:
 
@@ -179,4 +200,6 @@ protected:
 	void MovePings(const FString& FromKey, const FString& ToKey);
 	TMap<FString, TArray<FVectraMapPing>> Pings;
 	int32 NextPingId = 1;
+
+	FTimerHandle TeammateSpotsTimer;
 };
