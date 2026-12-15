@@ -339,7 +339,8 @@ void AVectraAutoSentry::FireAt(AShooterCharacter* Who, const FVector& Muzzle)
 		const FVector End = Muzzle + Dir * Range;
 
 		FHitResult Hit;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, End, ECC_Visibility, Params))
+		// Pawn channel: player capsules ignore Visibility, so a Visibility trace flew straight through its target; walls block both
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Muzzle, End, ECC_Pawn, Params))
 		{
 			LastEnd = Hit.ImpactPoint;
 			if (AActor* HitActor = Hit.GetActor())

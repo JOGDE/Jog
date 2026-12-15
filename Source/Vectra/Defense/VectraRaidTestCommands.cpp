@@ -3,7 +3,7 @@
 //   Vectra.SpawnTestBase [grade 0-4 = twig..armored, default 2 stone] [metres ahead, default 6]
 //       Two foundations with a wall and a doorway+door facing you, and a tool cupboard owned by a fake player,
 //       so explosives, the raid log (Core Registry) and damage states can be checked right away.
-//   Vectra.LoadSentry [gun item, default smg]
+//   Vectra.LoadSentry [gun item, default buzzsaw_45]
 //       Fills the nearest Sentinel Auto-Sentry (15 m) with that gun and 128 of its ammo, and checks that
 //       rifle ammo is refused when the gun is an SMG.
 //   Vectra.DefenseTargetsEveryone 0/1 (console variable)
@@ -120,7 +120,7 @@ namespace VectraRaidTest
 
 	FAutoConsoleCommandWithWorldAndArgs LoadSentryCommand(
 		TEXT("Vectra.LoadSentry"),
-		TEXT("Server: put a gun (default smg) and 128 of its ammo in the nearest Sentinel Auto-Sentry, and test that wrong ammo is refused"),
+		TEXT("Server: put a gun (default buzzsaw_45) and 128 of its ammo in the nearest Sentinel Auto-Sentry, and test that wrong ammo is refused"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			AShooterCharacter* Pawn = GetHostPawn(World);
@@ -149,7 +149,7 @@ namespace VectraRaidTest
 				return;
 			}
 
-			const FName Gun = Args.Num() > 0 ? FName(*Args[0]) : FName(TEXT("smg"));
+			const FName Gun = Args.Num() > 0 ? FName(*Args[0]) : FName(TEXT("buzzsaw_45"));
 			const FName Ammo = VectraItems::GetAmmoItem(Gun);
 			if (!VectraItems::IsWeapon(Gun) || Ammo.IsNone())
 			{

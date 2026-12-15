@@ -1930,7 +1930,7 @@ void AShooterCharacter::ServerGiveRaidKit_Implementation()
 		{ TEXT("slab_wall"), TEXT("3") }, { TEXT("siege_gate"), TEXT("1") },
 		{ TEXT("spike_mat"), TEXT("2") }, { TEXT("jaw_snare"), TEXT("2") }, { TEXT("shock_cap_mine"), TEXT("2") },
 		{ TEXT("trip_trigger"), TEXT("1") }, { TEXT("sentinel_sentry"), TEXT("1") }, { TEXT("resonance_alarm"), TEXT("1") },
-		{ TEXT("phantom_cache"), TEXT("1") }, { TEXT("smg"), TEXT("1") }, { TEXT("pistol_ammo"), TEXT("128") },
+		{ TEXT("phantom_cache"), TEXT("1") }, { TEXT("buzzsaw_45"), TEXT("1") }, { TEXT("pistol_ammo"), TEXT("128") },
 		{ TEXT("shotgun_shells"), TEXT("32") }, { TEXT("metal_fragments"), TEXT("1000") }, { TEXT("hq_metal"), TEXT("100") },
 	};
 	for (const auto& Row : Kit)
