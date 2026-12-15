@@ -1,0 +1,132 @@
+// Vectra - one placed building piece (foundation, wall, floor, door...)
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Building/VectraBuildingTypes.h"
+#include "Inventory/VectraInteractable.h"
+#include "VectraBuildingPiece.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UStaticMeshComponent;
+class USceneComponent;
+class UMaterialInstanceDynamic;
+class UBoxComponent;
+
+/**
+ *  A building piece. Spawned by the server, replicated to everyone.
+ *  The grey-box shape is rebuilt on every machine from its type, so nothing heavy is sent.
+ *  Doors open and close with the interact key; the tool cupboard authorizes you with it.
+ */
+UCLASS()
+class VECTRA_API AVectraBuildingPiece : public AActor, public IVectraInteractable
+{
+	GENERATED_BODY()
+
+public:
+
+	AVectraBuildingPiece();
+
+	// ---------- grid data (set by the server before spawning finishes) ----------
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Building")
+	EVectraPieceType PieceType = EVectraPieceType::Foundation;
+
+	UPROPERTY(ReplicatedUsing=OnRep_Grade, BlueprintReadOnly, Category="Building")
+	EVectraBuildGrade Grade = EVectraBuildGrade::Twig;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Building")
+	int32 BuildingId = 0;
+
+	UPROPERTY(Replicated)
+	FVector GridOrigin = FVector::ZeroVector;
+
+	UPROPERTY(Replicated)
+	float GridYaw = 0.f;
+
+	UPROPERTY(Replicated)
+	FIntVector GridKey = FIntVector::ZeroValue;
+
+	UPROPERTY(Replicated)
+	uint8 GridRotation = 0;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Building")
+	float Health = 10.f;
+
+	/** Who placed it (player id string) */
+	UPROPERTY(Replicated)
+	FString PlacedBy;
+
+	// ---------- door ----------
+
+	UPROPERTY(ReplicatedUsing=OnRep_DoorOpen, BlueprintReadOnly, Category="Building")
+	bool bDoorOpen = false;
+
+	// ---------- tool cupboard ----------
+
+	/** Players allowed to build near this cupboard */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Building")
+	TArray<FString> AuthorizedPlayers;
+
+	// ---------- API ----------
+
+	/** Fills the grid data from a placement (server, before FinishSpawning) */
+	void InitFromPlacement(const FVectraBuildPlacement& Placement, const FString& PlayerId);
+
+	FVectraBuildPlacement GetPlacement() const;
+
+	float GetMaxHealth() const { return VectraBuild::GetMaxHealth(Grade); }
+
+	/** Server: goes up one grade at full health */
+	void UpgradeTo(EVectraBuildGrade NewGrade);
+
+	bool IsAuthorized(const FString& PlayerId) const { return AuthorizedPlayers.Contains(PlayerId); }
+
+	/** Server: adds or removes a player from the cupboard */
+	void SetAuthorized(const FString& PlayerId, bool bAuthorized);
+
+	/** Fills a component with this piece type's grey-box boxes (also used by the placement preview) */
+	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type);
+
+	//~ IVectraInteractable
+	virtual FText GetInteractPrompt() const override;
+	virtual void OnInteract(AShooterCharacter* User) override;
+	virtual float GetInteractRange() const override { return 300.f; }
+
+	virtual float TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+protected:
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UFUNCTION()
+	void OnRep_Grade();
+
+	UFUNCTION()
+	void OnRep_DoorOpen();
+
+	void RebuildVisuals();
+	void ApplyDoorState();
+
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	UInstancedStaticMeshComponent* Shape;
+
+	/** One real collider per box of the shape */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBoxComponent>> CollisionBoxes;
+
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	USceneComponent* DoorHinge;
+
+	UPROPERTY(VisibleAnywhere, Category="Components")
+	UStaticMeshComponent* DoorPanel;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* ShapeMaterial;
+
+	UPROPERTY(Transient)
+	UMaterialInstanceDynamic* DoorMaterial;
+};

@@ -1,0 +1,157 @@
+// Vectra - Rust-style building: shared types, grid constants, costs
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "VectraBuildingTypes.generated.h"
+
+/** Everything you can place with the building plan */
+UENUM(BlueprintType)
+enum class EVectraPieceType : uint8
+{
+	Foundation,
+	Wall,
+	Doorway,
+	Window,
+	Floor,
+	Stairs,
+	Door,
+	ToolCupboard,
+	HalfWall,
+	LowWall,
+	WallFrame,
+	FloorFrame,
+	Roof,
+	Count UMETA(Hidden),
+};
+
+/** Upgrade tiers, hit a piece with the hammer to go up one */
+UENUM(BlueprintType)
+enum class EVectraBuildGrade : uint8
+{
+	Twig,
+	Wood,
+	Stone,
+	Metal,
+	Armored,
+	Count UMETA(Hidden),
+};
+
+/**
+ *  Where a piece goes on its building's grid. Every building has its own grid, set by its first foundation.
+ *
+ *  Cells (foundation, floor, stairs, tool cupboard): Key = (x, y, level), centre at (x*300, y*300, level*300).
+ *  Edges (wall, doorway, window, door): Key = (ex, ey, level) in half-cells. One of ex/ey is odd:
+ *      ex odd = the wall sits on the line x = ex*150 and runs along Y. Bottom of the wall at level*300.
+ */
+USTRUCT(BlueprintType)
+struct FVectraBuildPlacement
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EVectraPieceType Type = EVectraPieceType::Foundation;
+
+	/** 0 = start a new building */
+	UPROPERTY()
+	int32 BuildingId = 0;
+
+	/** World position of the building's grid origin (top of its first foundation) */
+	UPROPERTY()
+	FVector Origin = FVector::ZeroVector;
+
+	/** Grid rotation */
+	UPROPERTY()
+	float Yaw = 0.f;
+
+	UPROPERTY()
+	FIntVector Key = FIntVector::ZeroValue;
+
+	/** Quarter turns (stairs, doors, flipping walls) */
+	UPROPERTY()
+	uint8 Rotation = 0;
+};
+
+namespace VectraBuild
+{
+	static constexpr float CellSize = 300.f;      // 3 m squares
+	static constexpr float LevelHeight = 300.f;   // 3 m floors
+	static constexpr float WallThickness = 20.f;
+	static constexpr float FoundationDepth = 400.f;
+	static constexpr float PrivilegeRadius = 2500.f;   // tool cupboard reach (25 m)
+	static constexpr float MaxBuildDistance = 800.f;   // how far away you can place
+
+	/** Pieces that take up a wall slot on a cell edge */
+	inline bool IsWallSlot(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Wall || Type == EVectraPieceType::Doorway || Type == EVectraPieceType::Window ||
+			Type == EVectraPieceType::HalfWall || Type == EVectraPieceType::LowWall || Type == EVectraPieceType::WallFrame;
+	}
+
+	/** Pieces placed on cell edges (walls and doors) */
+	inline bool IsEdgePiece(EVectraPieceType Type)
+	{
+		return IsWallSlot(Type) || Type == EVectraPieceType::Door;
+	}
+
+	/** Pieces that take up a cell's floor slot */
+	inline bool IsSurfaceSlot(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Foundation || Type == EVectraPieceType::Floor ||
+			Type == EVectraPieceType::FloorFrame || Type == EVectraPieceType::Roof;
+	}
+
+	/** Surfaces you can put walls, stairs and cupboards on (not roofs) */
+	inline bool IsSurface(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Foundation || Type == EVectraPieceType::Floor || Type == EVectraPieceType::FloorFrame;
+	}
+
+	/** Full-height walls that can hold up the floor above them */
+	inline bool SupportsAbove(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Wall || Type == EVectraPieceType::Doorway || Type == EVectraPieceType::Window || Type == EVectraPieceType::WallFrame;
+	}
+
+	/** Pieces placed in a cell above level 0 that need walls under them */
+	inline bool IsUpperSurface(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Floor || Type == EVectraPieceType::FloorFrame || Type == EVectraPieceType::Roof;
+	}
+
+	VECTRA_API FText GetPieceName(EVectraPieceType Type);
+	VECTRA_API FText GetGradeName(EVectraBuildGrade Grade);
+
+	/** Health of a piece at a grade */
+	VECTRA_API float GetMaxHealth(EVectraBuildGrade Grade);
+
+	/** Item and amount to place a piece (twig) */
+	VECTRA_API void GetPlaceCost(EVectraPieceType Type, FName& OutItem, int32& OutAmount);
+
+	/** Item and amount to upgrade a piece to the given grade */
+	VECTRA_API void GetUpgradeCost(EVectraPieceType Type, EVectraBuildGrade ToGrade, FName& OutItem, int32& OutAmount);
+
+	/** Doors and tool cupboards can't be upgraded */
+	VECTRA_API bool CanUpgrade(EVectraPieceType Type);
+
+	/** Grey-box colour per grade */
+	VECTRA_API FLinearColor GetGradeColor(EVectraBuildGrade Grade);
+
+	/** The building's grid as a transform */
+	inline FTransform GridFrame(const FVector& Origin, float Yaw)
+	{
+		return FTransform(FRotator(0.f, Yaw, 0.f), Origin);
+	}
+
+	/** Local position (relative to the grid) of a piece's pivot */
+	VECTRA_API FVector LocalPivot(EVectraPieceType Type, const FIntVector& Key);
+
+	/** Local yaw of a piece (edges run along their edge, then quarter turns) */
+	VECTRA_API float LocalYaw(EVectraPieceType Type, const FIntVector& Key, uint8 Rotation);
+
+	/** The two cells on either side of an edge */
+	VECTRA_API void EdgeCells(const FIntVector& EdgeKey, FIntVector& OutA, FIntVector& OutB);
+
+	/** The four edges of a cell at a level */
+	VECTRA_API void CellEdges(const FIntVector& CellKey, int32 Level, FIntVector OutEdges[4]);
+}

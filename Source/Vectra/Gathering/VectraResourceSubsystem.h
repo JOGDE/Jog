@@ -1,0 +1,60 @@
+// Vectra - scatters trees, ore and hemp over the map by biome, and regrows them
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "Gathering/VectraGatherTypes.h"
+#include "VectraResourceSubsystem.generated.h"
+
+class AVectraResourceNode;
+
+/**
+ *  Server only. Reads WorldGen/Vectra_BiomeGrid.txt (written by the map generator) to know which
+ *  biome every part of the map is, then spawns nodes with per-biome counts.
+ *  When a node is used up, a new one of the same kind grows somewhere else in that biome.
+ */
+UCLASS()
+class VECTRA_API UVectraResourceSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Spawn everything. Called once by the game mode */
+	void SpawnInitialNodes();
+
+	/** Seconds before a used-up node regrows somewhere else */
+	float RespawnDelay = 180.f;
+
+	/** Biome letter at a world location: s d j v, or w for water / off the map */
+	TCHAR GetBiomeAt(const FVector& Location) const;
+
+protected:
+
+	bool LoadBiomeGrid();
+	bool SpawnNode(EVectraNodeType Type, TCHAR Biome);
+	void ScheduleRespawn(EVectraNodeType Type, TCHAR Biome);
+
+	UFUNCTION()
+	void OnNodeDestroyed(AActor* DestroyedActor);
+
+	int32 GridSize = 0;
+	FVector2D GridMin = FVector2D::ZeroVector;
+	float GridExtent = 0.f;
+	TArray<TCHAR> Grid;
+
+	/** Cells of each biome, for picking random spots */
+	TMap<TCHAR, TArray<int32>> BiomeCells;
+
+	/** What each node was, so it can regrow */
+	TMap<AActor*, TPair<EVectraNodeType, TCHAR>> NodeInfo;
+
+	/** Simple spacing check: occupied 6 m cells */
+	TSet<FIntPoint> Occupied;
+
+	/** Outpost areas nodes stay out of */
+	TArray<FVector4> Keepouts;
+
+	bool bSpawned = false;
+};

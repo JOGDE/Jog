@@ -1,0 +1,1460 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+// Vectra: multiplayer weapons/health and smooth patterned recoil.
+
+#include "ShooterCharacter.h"
+#include "ShooterWeapon.h"
+#include "EnhancedInputComponent.h"
+#include "Components/InputComponent.h"
+#include "Components/PawnNoiseEmitterComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "Camera/CameraComponent.h"
+#include "TimerManager.h"
+#include "Net/UnrealNetwork.h"
+#include "ShooterGameMode.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
+#include "Widgets/SWeakWidget.h"
+#include "Inventory/VectraInventoryComponent.h"
+#include "Inventory/VectraInteractable.h"
+#include "Inventory/VectraLootContainer.h"
+#include "Inventory/VectraWorldItem.h"
+#include "Building/VectraBuildComponent.h"
+#include "Gathering/VectraGatherComponent.h"
+#include "Crafting/VectraCraftingComponent.h"
+#include "Crafting/VectraFurnace.h"
+#include "UI/SVectraGameHUD.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/PlayerState.h"
+
+AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// create the noise emitter component
+	PawnNoiseEmitter = CreateDefaultSubobject<UPawnNoiseEmitterComponent>(TEXT("Pawn Noise Emitter"));
+
+	// configure movement
+	GetCharacterMovement()->RotationRate = FRotator(0.0f, 600.0f, 0.0f);
+
+	// inventory: 6 hotbar + 30 backpack
+	Inventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("Inventory"));
+	Inventory->NumSlots = 36;
+
+	BuildComponent = CreateDefaultSubobject<UVectraBuildComponent>(TEXT("BuildComponent"));
+	GatherComponent = CreateDefaultSubobject<UVectraGatherComponent>(TEXT("GatherComponent"));
+	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
+}
+
+void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(AShooterCharacter, CurrentHP);
+	DOREPLIFETIME(AShooterCharacter, CurrentWeapon);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, OwnedWeapons, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, LootingContainer, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, SelectedHotbarSlot, COND_OwnerOnly);
+}
+
+void AShooterCharacter::PostInitializeComponents()
+{
+	Super::PostInitializeComponents();
+
+	// start at full HP everywhere. This runs before replicated values arrive on clients,
+	// so the server's value (e.g. a late joiner seeing someone already hurt) still wins
+	CurrentHP = MaxHP;
+}
+
+void AShooterCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// update the HUD
+	OnDamaged.Broadcast(1.0f);
+
+	// guns follow the inventory: moving one out of your inventory takes it out of your hands
+	if (HasAuthority() && Inventory)
+	{
+		Inventory->OnInventoryChanged.AddUObject(this, &AShooterCharacter::RefreshEquippedWeapon);
+	}
+}
+
+void AShooterCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
+{
+	Super::EndPlay(EndPlayReason);
+
+	// clear the respawn timer
+	GetWorld()->GetTimerManager().ClearTimer(RespawnTimer);
+
+	// give the mouse back and remove our HUD
+	if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+
+	DestroyGameHUD();
+}
+
+void AShooterCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// server: close the container if we walked away, died, or it's gone
+	if (HasAuthority() && LootingContainer)
+	{
+		if (!IsValid(LootingContainer) || IsDead() ||
+			FVector::DistSquared(LootingContainer->GetActorLocation(), GetActorLocation()) > FMath::Square(MaxLootDistance))
+		{
+			StopLooting();
+		}
+	}
+
+	// local player: HUD and "what am I looking at"
+	if (IsLocallyControlled() && IsPlayerControlled())
+	{
+		if (!GameHUD.IsValid())
+		{
+			CreateGameHUD();
+		}
+
+		// first person arms animation for the current weapon
+		if (CurrentWeapon && GetFirstPersonMesh()->GetAnimClass() != CurrentWeapon->GetFirstPersonAnimInstanceClass())
+		{
+			GetFirstPersonMesh()->SetAnimInstanceClass(CurrentWeapon->GetFirstPersonAnimInstanceClass());
+		}
+
+		InteractTraceCooldown -= DeltaSeconds;
+		if (InteractTraceCooldown <= 0.0f)
+		{
+			InteractTraceCooldown = 0.1f;
+			UpdateInteractFocus();
+		}
+	}
+
+	// apply recoil smoothly over a few frames instead of snapping the view
+	if (!PendingRecoil.IsNearlyZero(0.0001f))
+	{
+		const float Alpha = FMath::Min(1.0f, DeltaSeconds * RecoilApplySpeed);
+		const FVector2D Step = PendingRecoil * Alpha;
+		PendingRecoil -= Step;
+
+		if (AController* PawnController = GetController())
+		{
+			FRotator Rotation = PawnController->GetControlRotation();
+			Rotation.Pitch += Step.Y;
+			Rotation.Yaw += Step.X;
+			PawnController->SetControlRotation(Rotation);
+		}
+	}
+}
+
+void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	// base class handles move, aim and jump inputs
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	// Set up action bindings
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
+	{
+		// Firing
+		EnhancedInputComponent->BindAction(FireAction, ETriggerEvent::Started, this, &AShooterCharacter::DoStartFiring);
+		EnhancedInputComponent->BindAction(FireAction, ETriggerEvent::Completed, this, &AShooterCharacter::DoStopFiring);
+
+		// Switch weapon
+		EnhancedInputComponent->BindAction(SwitchWeaponAction, ETriggerEvent::Triggered, this, &AShooterCharacter::DoSwitchWeapon);
+
+		// Looting
+		EnsureInventoryInput();
+		EnhancedInputComponent->BindAction(VectraInteractAction, ETriggerEvent::Started, this, &AShooterCharacter::DoInteract);
+		EnhancedInputComponent->BindAction(VectraInventoryAction, ETriggerEvent::Started, this, &AShooterCharacter::DoToggleInventory);
+
+		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
+		{
+			EnhancedInputComponent->BindAction(VectraHotbarActions[i], ETriggerEvent::Started, this, &AShooterCharacter::DoSelectHotbar, i);
+		}
+
+		// Building
+		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildCycle);
+		EnhancedInputComponent->BindAction(VectraBuildRotateAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildRotate);
+	}
+
+}
+
+float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	// damage is decided by the server only
+	if (!HasAuthority())
+	{
+		return 0.0f;
+	}
+
+	// ignore if already dead
+	if (CurrentHP <= 0.0f)
+	{
+		return 0.0f;
+	}
+
+	// Reduce HP
+	CurrentHP -= Damage;
+
+	// Have we depleted HP?
+	if (CurrentHP <= 0.0f)
+	{
+		Die();
+	}
+
+	// update the HUD (clients do this in OnRep_CurrentHP)
+	OnDamaged.Broadcast(FMath::Max(0.0f, CurrentHP / MaxHP));
+
+	return Damage;
+}
+
+void AShooterCharacter::OnRep_CurrentHP()
+{
+	OnDamaged.Broadcast(FMath::Max(0.0f, CurrentHP / MaxHP));
+
+	if (CurrentHP <= 0.0f && !bDeathHandled)
+	{
+		bDeathHandled = true;
+
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+
+		OnBulletCountUpdated.Broadcast(0, 0);
+		BP_OnDeath();
+	}
+}
+
+void AShooterCharacter::DoAim(float Yaw, float Pitch)
+{
+	// only route inputs if the character is not dead
+	if (!IsDead())
+	{
+		Super::DoAim(Yaw, Pitch);
+	}
+}
+
+void AShooterCharacter::DoMove(float Right, float Forward)
+{
+	// only route inputs if the character is not dead
+	if (!IsDead())
+	{
+		Super::DoMove(Right, Forward);
+	}
+}
+
+void AShooterCharacter::DoJumpStart()
+{
+	// only route inputs if the character is not dead
+	if (!IsDead())
+	{
+		Super::DoJumpStart();
+	}
+}
+
+void AShooterCharacter::DoJumpEnd()
+{
+	// only route inputs if the character is not dead
+	if (!IsDead())
+	{
+		Super::DoJumpEnd();
+	}
+}
+
+void AShooterCharacter::DoStartFiring()
+{
+	if (IsDead() || bInventoryOpen)
+	{
+		return;
+	}
+
+	// building plan / hammer use the click instead of a gun
+	if (BuildComponent && BuildComponent->HandlePrimary())
+	{
+		return;
+	}
+
+	// rock / hatchet / pickaxe: hold to keep swinging
+	if (GatherComponent && GatherComponent->HandlePrimaryPressed())
+	{
+		return;
+	}
+
+	if (!CurrentWeapon)
+	{
+		return;
+	}
+
+	// run the fire loop here for instant recoil and animation...
+	CurrentWeapon->StartFiring();
+
+	// ...and on the server, which spawns the real bullets
+	if (!HasAuthority())
+	{
+		ServerStartFiring();
+	}
+}
+
+void AShooterCharacter::DoStopFiring()
+{
+	if (GatherComponent)
+	{
+		GatherComponent->HandlePrimaryReleased();
+	}
+
+	if (!CurrentWeapon)
+	{
+		return;
+	}
+
+	CurrentWeapon->StopFiring();
+
+	if (!HasAuthority())
+	{
+		ServerStopFiring();
+	}
+}
+
+void AShooterCharacter::ServerStartFiring_Implementation()
+{
+	if (CurrentWeapon && !IsDead())
+	{
+		CurrentWeapon->StartFiring();
+	}
+}
+
+void AShooterCharacter::ServerStopFiring_Implementation()
+{
+	if (CurrentWeapon)
+	{
+		CurrentWeapon->StopFiring();
+	}
+}
+
+void AShooterCharacter::DoSwitchWeapon()
+{
+	if (IsDead() || !Inventory)
+	{
+		return;
+	}
+
+	// jump to the next hotbar slot that holds a gun
+	for (int32 Step = 1; Step <= 6; ++Step)
+	{
+		const int32 Slot = (FMath::Max(SelectedHotbarSlot, 0) + Step) % 6;
+		if (VectraItems::IsWeapon(Inventory->GetSlot(Slot).ItemId))
+		{
+			if (Slot != SelectedHotbarSlot)
+			{
+				DoSelectHotbar(Slot);
+			}
+			return;
+		}
+	}
+}
+
+void AShooterCharacter::ServerSwitchWeapon_Implementation()
+{
+	if (!IsDead())
+	{
+		SwitchToNextWeapon();
+	}
+}
+
+void AShooterCharacter::SwitchToNextWeapon()
+{
+	// ensure we have at least two weapons two switch between
+	if (OwnedWeapons.Num() <= 1 || !CurrentWeapon)
+	{
+		return;
+	}
+
+	// deactivate the old weapon
+	CurrentWeapon->DeactivateWeapon();
+
+	// pick the next weapon, wrapping around
+	const int32 WeaponIndex = (OwnedWeapons.Find(CurrentWeapon) + 1) % OwnedWeapons.Num();
+
+	// set the new weapon as current
+	CurrentWeapon = OwnedWeapons[WeaponIndex];
+
+	// activate the new weapon
+	CurrentWeapon->ActivateWeapon();
+}
+
+void AShooterCharacter::OnRep_CurrentWeapon()
+{
+	// clients: mirror what the server's ActivateWeapon / DeactivateWeapon did
+	if (LastSeenWeapon.IsValid() && LastSeenWeapon.Get() != CurrentWeapon.Get())
+	{
+		LastSeenWeapon->StopFiring();
+	}
+
+	LastSeenWeapon = CurrentWeapon.Get();
+
+	if (CurrentWeapon)
+	{
+		OnWeaponActivated(CurrentWeapon);
+	}
+	else
+	{
+		OnBulletCountUpdated.Broadcast(0, 0);
+	}
+}
+
+void AShooterCharacter::AttachWeaponMeshes(AShooterWeapon* Weapon)
+{
+	const FAttachmentTransformRules AttachmentRule(EAttachmentRule::SnapToTarget, false);
+
+	// attach the weapon actor
+	Weapon->AttachToActor(this, AttachmentRule);
+
+	// attach the weapon meshes
+	Weapon->GetFirstPersonMesh()->AttachToComponent(GetFirstPersonMesh(), AttachmentRule, FirstPersonWeaponSocket);
+	Weapon->GetThirdPersonMesh()->AttachToComponent(GetMesh(), AttachmentRule, ThirdPersonWeaponSocket);
+
+}
+
+void AShooterCharacter::PlayFiringMontage(UAnimMontage* Montage)
+{
+	// stub
+}
+
+void AShooterCharacter::AddWeaponRecoil(FVector2D Kick)
+{
+	// queued and applied over the next few frames in Tick
+	PendingRecoil += Kick;
+}
+
+void AShooterCharacter::UpdateWeaponHUD(int32 CurrentAmmo, int32 MagazineSize)
+{
+	OnBulletCountUpdated.Broadcast(MagazineSize, CurrentAmmo);
+}
+
+FVector AShooterCharacter::GetWeaponTargetLocation()
+{
+	// trace ahead from the camera along the aim rotation.
+	// GetBaseAimRotation uses the controller's rotation, which is also correct on the server
+	FHitResult OutHit;
+
+	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+	const FVector End = Start + (GetBaseAimRotation().Vector() * MaxAimDistance);
+
+	FCollisionQueryParams QueryParams;
+	QueryParams.AddIgnoredActor(this);
+
+	GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, ECC_Visibility, QueryParams);
+
+	// return either the impact point or the trace end
+	return OutHit.bBlockingHit ? OutHit.ImpactPoint : OutHit.TraceEnd;
+}
+
+void AShooterCharacter::AddWeaponClass(const TSubclassOf<AShooterWeapon>& WeaponClass)
+{
+	// weapons are given out by the server only
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// guns that exist as items go into the inventory (hotbar first)
+	const FName ItemId = VectraItems::FindItemForWeaponClass(WeaponClass);
+	if (!ItemId.IsNone() && Inventory)
+	{
+		int32 Leftover = Inventory->AddItem(ItemId, 1, 0, 5);
+		if (Leftover > 0)
+		{
+			Leftover = Inventory->AddItem(ItemId, 1);
+		}
+
+		// nothing in your hands yet: equip it
+		if (Leftover <= 0 && !CurrentWeapon)
+		{
+			for (int32 Slot = 0; Slot < 6; ++Slot)
+			{
+				if (Inventory->GetSlot(Slot).ItemId == ItemId)
+				{
+					SelectHotbarSlot(Slot);
+					break;
+				}
+			}
+		}
+
+		return;
+	}
+
+	// do we already own this weapon?
+	AShooterWeapon* OwnedWeapon = FindWeaponOfType(WeaponClass);
+
+	if (!OwnedWeapon)
+	{
+		// spawn the new weapon
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = this;
+		SpawnParams.Instigator = this;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.TransformScaleMethod = ESpawnActorScaleMethod::MultiplyWithRoot;
+
+		AShooterWeapon* AddedWeapon = GetWorld()->SpawnActor<AShooterWeapon>(WeaponClass, GetActorTransform(), SpawnParams);
+
+		if (AddedWeapon)
+		{
+			// add the weapon to the owned list
+			OwnedWeapons.Add(AddedWeapon);
+
+			// if we have an existing weapon, deactivate it
+			if (CurrentWeapon)
+			{
+				CurrentWeapon->DeactivateWeapon();
+			}
+
+			// switch to the new weapon
+			CurrentWeapon = AddedWeapon;
+			CurrentWeapon->ActivateWeapon();
+		}
+	}
+}
+
+void AShooterCharacter::OnWeaponActivated(AShooterWeapon* Weapon)
+{
+	// update the bullet counter
+	OnBulletCountUpdated.Broadcast(Weapon->GetMagazineSize(), Weapon->GetBulletCount());
+
+	// set the character mesh AnimInstances. The first person arms only exist for the player
+	// controlling this character (their anim graph needs a controller); Tick catches the
+	// case where we learn we're locally controlled after the weapon arrives
+	if (IsLocallyControlled())
+	{
+		GetFirstPersonMesh()->SetAnimInstanceClass(Weapon->GetFirstPersonAnimInstanceClass());
+	}
+	GetMesh()->SetAnimInstanceClass(Weapon->GetThirdPersonAnimInstanceClass());
+}
+
+void AShooterCharacter::OnWeaponDeactivated(AShooterWeapon* Weapon)
+{
+	// unused
+}
+
+void AShooterCharacter::OnSemiWeaponRefire()
+{
+	// unused
+}
+
+AShooterWeapon* AShooterCharacter::FindWeaponOfType(TSubclassOf<AShooterWeapon> WeaponClass) const
+{
+	// check each owned weapon
+	for (AShooterWeapon* Weapon : OwnedWeapons)
+	{
+		if (Weapon && Weapon->IsA(WeaponClass))
+		{
+			return Weapon;
+		}
+	}
+
+	// weapon not found
+	return nullptr;
+
+}
+
+void AShooterCharacter::Die()
+{
+	// drop everything in a loot bag and close any open container
+	StopLooting();
+	SpawnDeathBag();
+
+	if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+
+	// deactivate the weapon
+	if (IsValid(CurrentWeapon))
+	{
+		CurrentWeapon->DeactivateWeapon();
+	}
+
+	// increment the team score
+	if (AShooterGameMode* GM = Cast<AShooterGameMode>(GetWorld()->GetAuthGameMode()))
+	{
+		GM->IncrementTeamScore(TeamByte);
+	}
+
+	// grant the death tag to the character
+	Tags.Add(DeathTag);
+
+	// stop character movement
+	GetCharacterMovement()->StopMovementImmediately();
+
+	// disable controls
+	DisableInput(nullptr);
+
+	// reset the bullet counter UI
+	OnBulletCountUpdated.Broadcast(0, 0);
+
+	// call the BP handler
+	bDeathHandled = true;
+	BP_OnDeath();
+
+	// schedule character respawn
+	GetWorld()->GetTimerManager().SetTimer(RespawnTimer, this, &AShooterCharacter::OnRespawn, RespawnTime, false);
+}
+
+void AShooterCharacter::OnRespawn()
+{
+	// destroy the character to force the PC to respawn
+	Destroy();
+}
+
+bool AShooterCharacter::IsDead() const
+{
+	// the character is dead if their current HP drops to zero
+	return CurrentHP <= 0.0f;
+}
+
+// =====================================================================================
+//  Vectra: looting
+// =====================================================================================
+
+void AShooterCharacter::EnsureInventoryInput()
+{
+	if (!VectraInteractAction)
+	{
+		VectraInteractAction = NewObject<UInputAction>(this, TEXT("IA_Vectra_Interact"));
+		VectraInteractAction->ValueType = EInputActionValueType::Boolean;
+	}
+
+	if (!VectraInventoryAction)
+	{
+		VectraInventoryAction = NewObject<UInputAction>(this, TEXT("IA_Vectra_Inventory"));
+		VectraInventoryAction->ValueType = EInputActionValueType::Boolean;
+	}
+
+	if (!VectraBuildCycleAction)
+	{
+		VectraBuildCycleAction = NewObject<UInputAction>(this, TEXT("IA_Vectra_BuildCycle"));
+		VectraBuildCycleAction->ValueType = EInputActionValueType::Boolean;
+	}
+
+	if (!VectraBuildRotateAction)
+	{
+		VectraBuildRotateAction = NewObject<UInputAction>(this, TEXT("IA_Vectra_BuildRotate"));
+		VectraBuildRotateAction->ValueType = EInputActionValueType::Boolean;
+	}
+
+	if (VectraHotbarActions.Num() == 0)
+	{
+		for (int32 i = 0; i < 6; ++i)
+		{
+			UInputAction* Action = NewObject<UInputAction>(this, *FString::Printf(TEXT("IA_Vectra_Hotbar%d"), i + 1));
+			Action->ValueType = EInputActionValueType::Boolean;
+			VectraHotbarActions.Add(Action);
+		}
+	}
+
+	if (!VectraInventoryContext)
+	{
+		VectraInventoryContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Vectra_Inventory"));
+		VectraInventoryContext->MapKey(VectraInteractAction, EKeys::E);
+		VectraInventoryContext->MapKey(VectraInteractAction, EKeys::Gamepad_FaceButton_Left);
+		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::Tab);
+		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::I);
+		VectraInventoryContext->MapKey(VectraInventoryAction, EKeys::Gamepad_Special_Right);
+		VectraInventoryContext->MapKey(VectraBuildCycleAction, EKeys::Q);
+		VectraInventoryContext->MapKey(VectraBuildCycleAction, EKeys::RightMouseButton);
+		VectraInventoryContext->MapKey(VectraBuildRotateAction, EKeys::R);
+
+		const FKey HotbarKeys[6] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
+		{
+			VectraInventoryContext->MapKey(VectraHotbarActions[i], HotbarKeys[i]);
+		}
+	}
+
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+		{
+			if (!Subsystem->HasMappingContext(VectraInventoryContext))
+			{
+				Subsystem->AddMappingContext(VectraInventoryContext, 1);
+			}
+		}
+	}
+}
+
+void AShooterCharacter::CreateGameHUD()
+{
+	UWorld* World = GetWorld();
+	UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr;
+	if (!Viewport || GameHUD.IsValid())
+	{
+		return;
+	}
+
+	SAssignNew(GameHUD, SVectraGameHUD).Character(this);
+	GameHUDContainer = SNew(SWeakWidget).PossiblyNullContent(GameHUD);
+	Viewport->AddViewportWidgetContent(GameHUDContainer.ToSharedRef(), 5);
+}
+
+void AShooterCharacter::DestroyGameHUD()
+{
+	if (GameHUDContainer.IsValid())
+	{
+		UWorld* World = GetWorld();
+		if (UGameViewportClient* Viewport = World ? World->GetGameViewport() : nullptr)
+		{
+			Viewport->RemoveViewportWidgetContent(GameHUDContainer.ToSharedRef());
+		}
+	}
+
+	GameHUDContainer.Reset();
+	GameHUD.Reset();
+}
+
+AActor* AShooterCharacter::TraceForInteractable() const
+{
+	const FVector Start = GetFirstPersonCameraComponent()->GetComponentLocation();
+	const FVector End = Start + GetBaseAimRotation().Vector() * InteractTraceDistance;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraInteract), false, this);
+
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+	{
+		return nullptr;
+	}
+
+	AActor* HitActor = Hit.GetActor();
+	const IVectraInteractable* Interactable = Cast<IVectraInteractable>(HitActor);
+	if (!Interactable || Hit.Distance > Interactable->GetInteractRange())
+	{
+		return nullptr;
+	}
+
+	return HitActor;
+}
+
+void AShooterCharacter::UpdateInteractFocus()
+{
+	AActor* Target = (IsDead() || bInventoryOpen) ? nullptr : TraceForInteractable();
+	FocusedInteractable = Target;
+
+	const IVectraInteractable* Interactable = Cast<IVectraInteractable>(Target);
+	InteractPromptText = Interactable ? Interactable->GetInteractPrompt() : FText::GetEmpty();
+}
+
+void AShooterCharacter::DoInteract()
+{
+	if (IsDead())
+	{
+		return;
+	}
+
+	// E while looting closes the container
+	if (bInventoryOpen && LootingContainer)
+	{
+		SetInventoryOpen(false);
+		return;
+	}
+
+	if (FocusedInteractable.IsValid())
+	{
+		ServerInteract(FocusedInteractable.Get());
+	}
+}
+
+void AShooterCharacter::DoToggleInventory()
+{
+	if (IsDead())
+	{
+		return;
+	}
+
+	SetInventoryOpen(!bInventoryOpen);
+}
+
+void AShooterCharacter::SetInventoryOpen(bool bOpen)
+{
+	if (bInventoryOpen == bOpen)
+	{
+		return;
+	}
+
+	bInventoryOpen = bOpen;
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+
+	if (bOpen)
+	{
+		// don't keep shooting with the window open
+		DoStopFiring();
+
+		if (PC)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+			PC->SetShowMouseCursor(true);
+			PC->SetIgnoreLookInput(true);
+		}
+	}
+	else
+	{
+		if (PC)
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->SetShowMouseCursor(false);
+			PC->SetIgnoreLookInput(false);
+		}
+
+		// closing the window also closes whatever we were looting
+		if (LootingContainer)
+		{
+			if (HasAuthority())
+			{
+				StopLooting();
+			}
+			else
+			{
+				ServerStopLooting();
+			}
+		}
+	}
+}
+
+void AShooterCharacter::OnRep_LootingContainer()
+{
+	if (!IsLocallyControlled())
+	{
+		return;
+	}
+
+	if (LootingContainer)
+	{
+		// opening a container shows your inventory next to it
+		SetInventoryOpen(true);
+	}
+	else if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+}
+
+void AShooterCharacter::StartLooting(AVectraLootContainer* Container)
+{
+	if (!HasAuthority() || !Container || IsDead())
+	{
+		return;
+	}
+
+	LootingContainer = Container;
+
+	// the server doesn't get OnRep for its own players
+	OnRep_LootingContainer();
+}
+
+void AShooterCharacter::StopLooting()
+{
+	if (!HasAuthority() || !LootingContainer)
+	{
+		return;
+	}
+
+	LootingContainer = nullptr;
+	OnRep_LootingContainer();
+}
+
+void AShooterCharacter::ServerStopLooting_Implementation()
+{
+	StopLooting();
+}
+
+void AShooterCharacter::ServerInteract_Implementation(AActor* Target)
+{
+	IVectraInteractable* Interactable = Cast<IVectraInteractable>(Target);
+	if (!Interactable || IsDead())
+	{
+		return;
+	}
+
+	// don't trust the client's reach
+	const float MaxRange = Interactable->GetInteractRange() + 150.0f;
+	if (FVector::DistSquared(Target->GetActorLocation(), GetPawnViewLocation()) > FMath::Square(MaxRange))
+	{
+		return;
+	}
+
+	Interactable->OnInteract(this);
+}
+
+bool AShooterCharacter::CanAccessInventory(const UVectraInventoryComponent* InInventory) const
+{
+	if (!InInventory)
+	{
+		return false;
+	}
+
+	if (InInventory == Inventory)
+	{
+		return true;
+	}
+
+	return LootingContainer && InInventory == LootingContainer->GetInventory();
+}
+
+void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* SlotInventory, int32 Index, bool bRightClick)
+{
+	if (!SlotInventory || IsDead() || SlotInventory->GetSlot(Index).IsEmpty())
+	{
+		return;
+	}
+
+	if (bRightClick)
+	{
+		ServerDropSlot(SlotInventory, Index);
+		return;
+	}
+
+	UVectraInventoryComponent* ContainerInventory = LootingContainer ? LootingContainer->GetInventory() : nullptr;
+
+	if (SlotInventory == Inventory)
+	{
+		if (ContainerInventory)
+		{
+			// you -> container
+			ServerTransferSlot(Inventory, Index, ContainerInventory);
+		}
+		else
+		{
+			// hotbar <-> backpack
+			ServerMoveWithinInventory(Index);
+		}
+	}
+	else if (SlotInventory == ContainerInventory)
+	{
+		// container -> you
+		ServerTransferSlot(ContainerInventory, Index, Inventory);
+	}
+}
+
+void AShooterCharacter::ServerTransferSlot_Implementation(UVectraInventoryComponent* From, int32 Index, UVectraInventoryComponent* To)
+{
+	if (IsDead() || From == To || !CanAccessInventory(From) || !CanAccessInventory(To))
+	{
+		return;
+	}
+
+	UVectraInventoryComponent::TransferSlot(From, Index, To);
+}
+
+void AShooterCharacter::ServerMoveWithinInventory_Implementation(int32 Index)
+{
+	static constexpr int32 HotbarSlots = 6;
+
+	if (IsDead() || !Inventory || !Inventory->IsValidSlot(Index))
+	{
+		return;
+	}
+
+	if (Index < HotbarSlots)
+	{
+		UVectraInventoryComponent::TransferSlot(Inventory, Index, Inventory, HotbarSlots, -1);
+	}
+	else
+	{
+		UVectraInventoryComponent::TransferSlot(Inventory, Index, Inventory, 0, HotbarSlots - 1);
+	}
+}
+
+void AShooterCharacter::ServerDropSlot_Implementation(UVectraInventoryComponent* From, int32 Index)
+{
+	if (IsDead() || !CanAccessInventory(From))
+	{
+		return;
+	}
+
+	const FVectraItemStack Stack = From->TakeSlot(Index);
+	if (Stack.IsEmpty())
+	{
+		return;
+	}
+
+	const FVector Forward = GetBaseAimRotation().Vector();
+	const FVector SpawnLocation = GetPawnViewLocation() + Forward * 60.0f;
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	if (AVectraWorldItem* Dropped = GetWorld()->SpawnActor<AVectraWorldItem>(AVectraWorldItem::StaticClass(), SpawnLocation, FRotator::ZeroRotator, Params))
+	{
+		Dropped->SetStack(Stack);
+		Dropped->GetMesh()->AddImpulse(Forward * 250.0f + FVector(0.0f, 0.0f, 100.0f), NAME_None, true);
+	}
+	else
+	{
+		// couldn't drop it: put it back
+		From->AddItem(Stack.ItemId, Stack.Quantity);
+	}
+}
+
+void AShooterCharacter::SpawnDeathBag()
+{
+	if (!HasAuthority() || !Inventory || Inventory->IsEmpty())
+	{
+		return;
+	}
+
+	const FTransform BagTransform(FRotator(0.0f, GetActorRotation().Yaw, 0.0f), GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 20.0f));
+
+	AVectraLootContainer* Bag = GetWorld()->SpawnActorDeferred<AVectraLootContainer>(AVectraLootContainer::StaticClass(), BagTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Bag)
+	{
+		return;
+	}
+
+	Bag->ContainerType = EVectraContainerType::DeathBag;
+
+	if (const APlayerState* PS = GetPlayerState())
+	{
+		Bag->OwnerName = PS->GetPlayerName();
+	}
+
+	Bag->FinishSpawning(BagTransform);
+	Bag->FillFromStacks(Inventory->GetSlots());
+
+	Inventory->ClearAll();
+}
+
+// =====================================================================================
+//  Vectra: guns as hotbar items
+// =====================================================================================
+
+void AShooterCharacter::DoSelectHotbar(int32 Slot)
+{
+	if (IsDead())
+	{
+		return;
+	}
+
+	// stop the local fire loop right away; the server sends back what's in our hands
+	if (CurrentWeapon)
+	{
+		CurrentWeapon->StopFiring();
+	}
+
+	ServerSelectHotbarSlot(Slot);
+}
+
+void AShooterCharacter::ServerSelectHotbarSlot_Implementation(int32 Slot)
+{
+	if (!IsDead())
+	{
+		SelectHotbarSlot(Slot);
+	}
+}
+
+void AShooterCharacter::SelectHotbarSlot(int32 Slot)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	Slot = FMath::Clamp(Slot, -1, 5);
+
+	// pressing the slot you already have out puts it away
+	SelectedHotbarSlot = (Slot == SelectedHotbarSlot) ? -1 : Slot;
+
+	RefreshEquippedWeapon();
+}
+
+void AShooterCharacter::RefreshEquippedWeapon()
+{
+	if (!HasAuthority() || !Inventory)
+	{
+		return;
+	}
+
+	// 1) guns that left the inventory (moved to a crate, dropped, died) leave your hands too
+	for (int32 i = OwnedWeapons.Num() - 1; i >= 0; --i)
+	{
+		AShooterWeapon* Weapon = OwnedWeapons[i];
+		if (!IsValid(Weapon))
+		{
+			OwnedWeapons.RemoveAt(i);
+			continue;
+		}
+
+		const FName ItemId = VectraItems::FindItemForWeaponClass(Weapon->GetClass());
+		if (!ItemId.IsNone() && Inventory->CountItem(ItemId) <= 0)
+		{
+			if (Weapon == CurrentWeapon)
+			{
+				HolsterWeapon();
+			}
+
+			OwnedWeapons.RemoveAt(i);
+			Weapon->Destroy();
+		}
+	}
+
+	// 2) hold whatever gun is in the selected hotbar slot
+	UClass* WantedClass = nullptr;
+	if (SelectedHotbarSlot >= 0 && SelectedHotbarSlot < 6)
+	{
+		WantedClass = VectraItems::LoadWeaponClass(Inventory->GetSlot(SelectedHotbarSlot).ItemId);
+	}
+
+	if (WantedClass && WantedClass->IsChildOf(AShooterWeapon::StaticClass()))
+	{
+		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot;
+		if (!CurrentWeapon || CurrentWeapon->GetClass() != WantedClass)
+		{
+			EquipWeaponClass(WantedClass);
+		}
+
+		// the gun's rounds live with the item in that slot
+		if (CurrentWeapon && bSwitching)
+		{
+			GetWorldTimerManager().ClearTimer(ReloadTimer);
+			CurrentWeapon->SetReloading(false);
+			EquippedSlot = SelectedHotbarSlot;
+			CurrentWeapon->SetInventoryAmmo(Inventory->GetSlot(SelectedHotbarSlot).Loaded);
+		}
+	}
+	else if (CurrentWeapon && !VectraItems::FindItemForWeaponClass(CurrentWeapon->GetClass()).IsNone())
+	{
+		HolsterWeapon();
+	}
+}
+
+void AShooterCharacter::EquipWeaponClass(UClass* WeaponClass)
+{
+	if (!HasAuthority() || !WeaponClass)
+	{
+		return;
+	}
+
+	AShooterWeapon* Weapon = FindWeaponOfType(WeaponClass);
+
+	if (!Weapon)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = this;
+		SpawnParams.Instigator = this;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.TransformScaleMethod = ESpawnActorScaleMethod::MultiplyWithRoot;
+
+		Weapon = GetWorld()->SpawnActor<AShooterWeapon>(WeaponClass, GetActorTransform(), SpawnParams);
+		if (!Weapon)
+		{
+			return;
+		}
+
+		OwnedWeapons.Add(Weapon);
+	}
+
+	if (CurrentWeapon && CurrentWeapon != Weapon)
+	{
+		CurrentWeapon->DeactivateWeapon();
+	}
+
+	CurrentWeapon = Weapon;
+	CurrentWeapon->ActivateWeapon();
+}
+
+void AShooterCharacter::HolsterWeapon()
+{
+	if (!HasAuthority() || !CurrentWeapon)
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(ReloadTimer);
+	CurrentWeapon->SetReloading(false);
+	CurrentWeapon->DeactivateWeapon();
+	CurrentWeapon = nullptr;
+	EquippedSlot = -1;
+	OnBulletCountUpdated.Broadcast(0, 0);
+}
+
+// =====================================================================================
+//  Vectra: building
+// =====================================================================================
+
+void AShooterCharacter::DoBuildCycle()
+{
+	if (BuildComponent && !bInventoryOpen)
+	{
+		BuildComponent->HandleCycle();
+	}
+}
+
+void AShooterCharacter::DoBuildRotate()
+{
+	if (bInventoryOpen)
+	{
+		return;
+	}
+
+	// R rotates while holding a building plan or deployable, otherwise it reloads
+	if (BuildComponent && BuildComponent->HandleRotate())
+	{
+		return;
+	}
+
+	DoReload();
+}
+
+// =====================================================================================
+//  Vectra: ammo and reloading
+// =====================================================================================
+
+static FName GetWeaponAmmo(const AShooterWeapon* Weapon)
+{
+	return Weapon ? VectraItems::GetAmmoItem(VectraItems::FindItemForWeaponClass(Weapon->GetClass())) : NAME_None;
+}
+
+void AShooterCharacter::DoReload()
+{
+	if (CurrentWeapon && CurrentWeapon->UsesInventoryAmmo() && !CurrentWeapon->IsReloading() && !IsDead())
+	{
+		ServerReload();
+	}
+}
+
+void AShooterCharacter::ServerReload_Implementation()
+{
+	if (!CurrentWeapon || !Inventory || IsDead() || CurrentWeapon->IsReloading() || !CurrentWeapon->UsesInventoryAmmo())
+	{
+		return;
+	}
+
+	if (CurrentWeapon->GetBulletCount() >= CurrentWeapon->GetMagazineSize())
+	{
+		return;
+	}
+
+	const FName Ammo = GetWeaponAmmo(CurrentWeapon);
+	if (Ammo.IsNone() || Inventory->CountItem(Ammo) <= 0)
+	{
+		ClientNotice(FString::Printf(TEXT("No %s"), *VectraItems::GetDisplayName(Ammo).ToString()));
+		return;
+	}
+
+	CurrentWeapon->StopFiring();
+	CurrentWeapon->SetReloading(true);
+	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShooterCharacter::FinishReload, ReloadTime, false);
+}
+
+void AShooterCharacter::FinishReload()
+{
+	if (!CurrentWeapon || !Inventory)
+	{
+		return;
+	}
+
+	CurrentWeapon->SetReloading(false);
+
+	const FName Ammo = GetWeaponAmmo(CurrentWeapon);
+	const int32 Need = CurrentWeapon->GetMagazineSize() - CurrentWeapon->GetBulletCount();
+	const int32 Take = FMath::Min(Need, Inventory->CountItem(Ammo));
+	if (Take <= 0)
+	{
+		return;
+	}
+
+	Inventory->RemoveItem(Ammo, Take);
+	CurrentWeapon->SetBullets(CurrentWeapon->GetBulletCount() + Take);
+	OnWeaponAmmoChanged(CurrentWeapon, CurrentWeapon->GetBulletCount());
+}
+
+void AShooterCharacter::OnWeaponAmmoChanged(AShooterWeapon* Weapon, int32 Loaded)
+{
+	if (HasAuthority() && Inventory && Weapon == CurrentWeapon && EquippedSlot >= 0 &&
+		VectraItems::LoadWeaponClass(Inventory->GetSlot(EquippedSlot).ItemId) == Weapon->GetClass())
+	{
+		Inventory->SetLoaded(EquippedSlot, Loaded);
+	}
+}
+
+void AShooterCharacter::OnWeaponEmpty(AShooterWeapon* Weapon)
+{
+	// pulling the trigger on an empty gun starts a reload
+	if (IsLocallyControlled())
+	{
+		DoReload();
+	}
+}
+
+void AShooterCharacter::ClientNotice_Implementation(const FString& Message)
+{
+	FGatherFeedEntry Entry;
+	Entry.Message = Message;
+	Entry.Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	GatherFeed.Add(Entry);
+	while (GatherFeed.Num() > 5)
+	{
+		GatherFeed.RemoveAt(0);
+	}
+}
+
+FText AShooterCharacter::GetAmmoText() const
+{
+	if (!CurrentWeapon || !CurrentWeapon->UsesInventoryAmmo() || !Inventory)
+	{
+		return FText::GetEmpty();
+	}
+
+	const FName Ammo = GetWeaponAmmo(CurrentWeapon);
+	FString Text = FString::Printf(TEXT("%d / %d    %d %s"), CurrentWeapon->GetBulletCount(), CurrentWeapon->GetMagazineSize(),
+		Inventory->CountItem(Ammo), *VectraItems::GetDisplayName(Ammo).ToString());
+	if (CurrentWeapon->IsReloading())
+	{
+		Text += TEXT("\nReloading...");
+	}
+	else if (CurrentWeapon->GetBulletCount() == 0)
+	{
+		Text += TEXT("\nPress R to reload");
+	}
+	return FText::FromString(Text);
+}
+
+void AShooterCharacter::VectraGiveResources()
+{
+	ServerGiveResources();
+}
+
+void AShooterCharacter::ServerGiveResources_Implementation()
+{
+	if (!Inventory)
+	{
+		return;
+	}
+
+	Inventory->AddItem(TEXT("wood"), 5000);
+	Inventory->AddItem(TEXT("stone"), 5000);
+	Inventory->AddItem(TEXT("metal_fragments"), 3000);
+	Inventory->AddItem(TEXT("hq_metal"), 300);
+	Inventory->AddItem(TEXT("cloth"), 500);
+	Inventory->AddItem(TEXT("scrap"), 300);
+	Inventory->AddItem(TEXT("metal_ore"), 300);
+	Inventory->AddItem(TEXT("sulfur_ore"), 300);
+	Inventory->AddItem(TEXT("workbench1"), 1);
+	Inventory->AddItem(TEXT("furnace"), 1);
+	Inventory->AddItem(TEXT("rifle"), 1);
+	Inventory->AddItem(TEXT("rifle_ammo"), 120);
+	Inventory->AddItem(TEXT("pistol_ammo"), 60);
+}
+
+void AShooterCharacter::PossessedBy(AController* NewController)
+{
+	Super::PossessedBy(NewController);
+
+	if (CraftingComponent && NewController && NewController->IsPlayerController())
+	{
+		CraftingComponent->LoadBlueprints();
+	}
+
+	// starter kit: building plan, hammer and a rock on the hotbar (gather everything else)
+	if (!bGaveStarterKit && Inventory && NewController && NewController->IsPlayerController())
+	{
+		bGaveStarterKit = true;
+		Inventory->AddItem(UVectraBuildComponent::BuildingPlanItem, 1, 0, 5);
+		Inventory->AddItem(UVectraBuildComponent::HammerItem, 1, 0, 5);
+		Inventory->AddItem(TEXT("rock"), 1, 0, 5);
+	}
+}
+
+// =====================================================================================
+//  Vectra: gathering feedback
+// =====================================================================================
+
+void AShooterCharacter::ClientGatherFeedback_Implementation(FName ItemId, int32 Amount)
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+
+	// stack repeated hits of the same item into one line
+	if (GatherFeed.Num() > 0 && GatherFeed.Last().Message.IsEmpty() && GatherFeed.Last().ItemId == ItemId && Now - GatherFeed.Last().Time < 2.5)
+	{
+		GatherFeed.Last().Amount += Amount;
+		GatherFeed.Last().Time = Now;
+	}
+	else
+	{
+		FGatherFeedEntry Entry;
+		Entry.ItemId = ItemId;
+		Entry.Amount = Amount;
+		Entry.Time = Now;
+		GatherFeed.Add(Entry);
+	}
+
+	while (GatherFeed.Num() > 5)
+	{
+		GatherFeed.RemoveAt(0);
+	}
+}
+
+FText AShooterCharacter::GetGatherFeedText() const
+{
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	FString Out;
+	for (const FGatherFeedEntry& Entry : GatherFeed)
+	{
+		if (Now - Entry.Time > 3.0)
+		{
+			continue;
+		}
+
+		const FString Line = !Entry.Message.IsEmpty() ? Entry.Message
+			: Entry.ItemId.IsNone()
+			? FString(TEXT("Inventory full"))
+			: FString::Printf(TEXT("+%d %s"), Entry.Amount, *VectraItems::GetDisplayName(Entry.ItemId).ToString());
+		Out += (Out.IsEmpty() ? TEXT("") : TEXT("\n")) + Line;
+	}
+	return FText::FromString(Out);
+}
+
+void AShooterCharacter::DropItemAtFeet(FName ItemId, int32 Amount)
+{
+	if (!HasAuthority() || ItemId.IsNone() || Amount <= 0)
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector Location = GetActorLocation() + GetActorForwardVector() * 60.f;
+	if (AVectraWorldItem* Dropped = GetWorld()->SpawnActor<AVectraWorldItem>(AVectraWorldItem::StaticClass(), Location, FRotator::ZeroRotator, Params))
+	{
+		FVectraItemStack Stack;
+		Stack.ItemId = ItemId;
+		Stack.Quantity = Amount;
+		Dropped->SetStack(Stack);
+	}
+}
+
+void AShooterCharacter::ServerToggleFurnace_Implementation()
+{
+	AVectraFurnace* Furnace = Cast<AVectraFurnace>(LootingContainer);
+	if (!Furnace || IsDead())
+	{
+		return;
+	}
+
+	const bool bTurnOn = !Furnace->IsSwitchedOn();
+	Furnace->SetSwitchedOn(bTurnOn);
+	if (bTurnOn && !Furnace->IsSwitchedOn())
+	{
+		ClientNotice(TEXT("Put wood in the furnace first"));
+	}
+}

@@ -1,0 +1,295 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+
+#include "Variant_Shooter/ShooterGameMode.h"
+#include "ShooterUI.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
+#include "NavigationSystem.h"
+#include "TimerManager.h"
+#include "Inventory/VectraLootContainer.h"
+#include "World/VectraPOIMarker.h"
+#include "Gathering/VectraResourceSubsystem.h"
+#include "EngineUtils.h"
+
+void AShooterGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// create the UI for the host's own player (there is none on a dedicated server)
+	if (APlayerController* HostPlayer = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	{
+		if (HostPlayer->IsLocalController())
+		{
+			ShooterUI = CreateWidget<UShooterUI>(HostPlayer, ShooterUIClass);
+
+			if (ShooterUI)
+			{
+				ShooterUI->AddToViewport(0);
+			}
+		}
+	}
+
+	// give the navmesh a moment to be ready, then scatter the loot
+	GetWorldTimerManager().SetTimer(InitialLootTimer, this, &AShooterGameMode::SpawnInitialLoot, 1.0f, false);
+
+	// trees, ore nodes and hemp
+	if (UVectraResourceSubsystem* Resources = GetWorld()->GetSubsystem<UVectraResourceSubsystem>())
+	{
+		Resources->SpawnInitialNodes();
+	}
+}
+
+void AShooterGameMode::SpawnInitialLoot()
+{
+	// big map: loot lives at the outposts, plus some scattered in the wild
+	for (TActorIterator<AVectraPOIMarker> It(GetWorld()); It; ++It)
+	{
+		POIs.Add(*It);
+	}
+
+	if (POIs.Num() > 0)
+	{
+		for (const TWeakObjectPtr<AVectraPOIMarker>& POI : POIs)
+		{
+			for (int32 i = 0; i < POI->GetCrateCount(); ++i)
+			{
+				SpawnLootCrateNear(false, POI.Get());
+			}
+
+			for (int32 i = 0; i < POI->GetMilitaryCrateCount(); ++i)
+			{
+				SpawnLootCrateNear(true, POI.Get());
+			}
+		}
+
+		for (int32 i = 0; i < WildCrateCount; ++i)
+		{
+			SpawnLootCrateNear(false, nullptr);
+		}
+
+		return;
+	}
+
+	// old test level: random spots on the navmesh
+	for (int32 i = 0; i < LootCrateCount; ++i)
+	{
+		SpawnLootCrate(false);
+	}
+
+	for (int32 i = 0; i < MilitaryCrateCount; ++i)
+	{
+		SpawnLootCrate(true);
+	}
+}
+
+AVectraLootContainer* AShooterGameMode::SpawnCrateAt(bool bMilitary, const FVector& GroundPoint)
+{
+	const float HalfHeight = bMilitary ? 27.5f : 25.f;
+	const FTransform SpawnTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), GroundPoint + FVector(0.f, 0.f, HalfHeight + 1.f));
+
+	AVectraLootContainer* Crate = GetWorld()->SpawnActorDeferred<AVectraLootContainer>(AVectraLootContainer::StaticClass(), SpawnTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Crate)
+	{
+		return nullptr;
+	}
+
+	Crate->ContainerType = bMilitary ? EVectraContainerType::MilitaryCrate : EVectraContainerType::Crate;
+	Crate->FinishSpawning(SpawnTransform);
+
+	if (!IsValid(Crate))
+	{
+		return nullptr;
+	}
+
+	Crate->OnDestroyed.AddDynamic(this, &AShooterGameMode::OnLootCrateDestroyed);
+	SpawnedCrates.Add(Crate);
+	return Crate;
+}
+
+bool AShooterGameMode::SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	const FVector Centre = Home ? Home->GetActorLocation() : FVector::ZeroVector;
+	const float Radius = Home ? Home->GetRadiusCm() * 0.9f : WildCrateRadius;
+
+	for (int32 Attempt = 0; Attempt < 25; ++Attempt)
+	{
+		// uniform point in a disc
+		const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+		const float Dist = Radius * FMath::Sqrt(FMath::FRand());
+		const FVector XY = Centre + FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 0.f);
+
+		FHitResult Hit;
+		const FVector Start(XY.X, XY.Y, Centre.Z + 60000.f);
+		const FVector End(XY.X, XY.Y, Centre.Z - 60000.f);
+		if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility))
+		{
+			continue;
+		}
+
+		// flat enough, above the sea, and not on top of another crate
+		if (Hit.ImpactNormal.Z < 0.85f || Hit.ImpactPoint.Z < 150.f || Cast<AVectraLootContainer>(Hit.GetActor()))
+		{
+			continue;
+		}
+
+		bool bTooClose = false;
+		for (const TWeakObjectPtr<AVectraLootContainer>& Existing : SpawnedCrates)
+		{
+			if (Existing.IsValid() && FVector::DistSquared(Existing->GetActorLocation(), Hit.ImpactPoint) < FMath::Square(Home ? 300.f : LootMinSpacing))
+			{
+				bTooClose = true;
+				break;
+			}
+		}
+
+		if (bTooClose)
+		{
+			continue;
+		}
+
+		if (AVectraLootContainer* Crate = SpawnCrateAt(bMilitary, Hit.ImpactPoint))
+		{
+			CrateHomes.Add(Crate, Home);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool AShooterGameMode::SpawnLootCrate(bool bMilitary)
+{
+	UWorld* World = GetWorld();
+	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!World || !NavSys)
+	{
+		return false;
+	}
+
+	// search around a random player start
+	TArray<AActor*> Starts;
+	UGameplayStatics::GetAllActorsOfClass(World, APlayerStart::StaticClass(), Starts);
+	const FVector Center = Starts.Num() > 0 ? Starts[FMath::RandRange(0, Starts.Num() - 1)]->GetActorLocation() : FVector::ZeroVector;
+
+	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
+	{
+		FNavLocation NavPoint;
+		if (!NavSys->GetRandomReachablePointInRadius(Center, LootSpawnRadius, NavPoint))
+		{
+			continue;
+		}
+
+		// keep crates spread out
+		bool bTooClose = false;
+		for (const TWeakObjectPtr<AVectraLootContainer>& Existing : SpawnedCrates)
+		{
+			if (Existing.IsValid() && FVector::DistSquared(Existing->GetActorLocation(), NavPoint.Location) < FMath::Square(LootMinSpacing))
+			{
+				bTooClose = true;
+				break;
+			}
+		}
+
+		if (bTooClose)
+		{
+			continue;
+		}
+
+		// find the exact ground height under the nav point
+		FHitResult Ground;
+		const FVector TraceStart = NavPoint.Location + FVector(0.f, 0.f, 150.f);
+		const FVector TraceEnd = NavPoint.Location - FVector(0.f, 0.f, 300.f);
+		if (!World->LineTraceSingleByChannel(Ground, TraceStart, TraceEnd, ECC_Visibility))
+		{
+			continue;
+		}
+
+		const float HalfHeight = bMilitary ? 27.5f : 25.f;
+		const FTransform SpawnTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Ground.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 1.f));
+
+		AVectraLootContainer* Crate = World->SpawnActorDeferred<AVectraLootContainer>(AVectraLootContainer::StaticClass(), SpawnTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Crate)
+		{
+			continue;
+		}
+
+		Crate->ContainerType = bMilitary ? EVectraContainerType::MilitaryCrate : EVectraContainerType::Crate;
+		Crate->FinishSpawning(SpawnTransform);
+
+		if (!IsValid(Crate))
+		{
+			continue;
+		}
+
+		Crate->OnDestroyed.AddDynamic(this, &AShooterGameMode::OnLootCrateDestroyed);
+		SpawnedCrates.Add(Crate);
+		return true;
+	}
+
+	return false;
+}
+
+void AShooterGameMode::OnLootCrateDestroyed(AActor* DestroyedActor)
+{
+	const AVectraLootContainer* Crate = Cast<AVectraLootContainer>(DestroyedActor);
+	if (!Crate || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+
+	SpawnedCrates.RemoveAll([DestroyedActor](const TWeakObjectPtr<AVectraLootContainer>& Entry)
+	{
+		return !Entry.IsValid() || Entry.Get() == DestroyedActor;
+	});
+
+	// respawn the same kind of crate later: at the same outpost, or somewhere else
+	const bool bMilitary = Crate->ContainerType == EVectraContainerType::MilitaryCrate;
+	TWeakObjectPtr<AVectraPOIMarker> Home;
+	const bool bHadHome = CrateHomes.Contains(DestroyedActor);
+	if (bHadHome)
+	{
+		Home = CrateHomes.FindAndRemoveChecked(DestroyedActor);
+	}
+
+	FTimerHandle RespawnHandle;
+	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateWeakLambda(this, [this, bMilitary, bHadHome, Home]()
+	{
+		if (bHadHome)
+		{
+			SpawnLootCrateNear(bMilitary, Home.Get());
+		}
+		else
+		{
+			SpawnLootCrate(bMilitary);
+		}
+	}), FMath::Max(LootRespawnDelay, 0.1f), false);
+}
+
+void AShooterGameMode::IncrementTeamScore(uint8 TeamByte)
+{
+	// retrieve the team score if any
+	int32 Score = 0;
+	if (int32* FoundScore = TeamScores.Find(TeamByte))
+	{
+		Score = *FoundScore;
+	}
+
+	// increment the score for the given team
+	++Score;
+	TeamScores.Add(TeamByte, Score);
+
+	// update the UI
+	if (ShooterUI)
+	{
+		ShooterUI->BP_UpdateScore(TeamByte, Score);
+	}
+}

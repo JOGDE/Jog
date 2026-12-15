@@ -1,0 +1,100 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "ShooterGameMode.generated.h"
+
+class UShooterUI;
+class AVectraLootContainer;
+class AVectraPOIMarker;
+
+/**
+ *  Simple GameMode for a first person shooter game
+ *  Manages game UI
+ *  Keeps track of team scores
+ */
+UCLASS(abstract)
+class VECTRA_API AShooterGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+	
+protected:
+
+	/** Type of UI widget to spawn */
+	UPROPERTY(EditAnywhere, Category="Shooter")
+	TSubclassOf<UShooterUI> ShooterUIClass;
+
+	/** Pointer to the UI widget */
+	TObjectPtr<UShooterUI> ShooterUI;
+
+	/** Map of scores by team ID */
+	TMap<uint8, int32> TeamScores;
+
+	// ---------- Vectra: loot crate spawning ----------
+
+	/** How many regular crates to keep on the map */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=200))
+	int32 LootCrateCount = 14;
+
+	/** How many military crates to keep on the map */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=200))
+	int32 MilitaryCrateCount = 4;
+
+	/** Seconds after a crate is emptied before a new one appears somewhere else */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, Units="s"))
+	float LootRespawnDelay = 90.f;
+
+	/** Crates spawn on the navmesh within this distance of the player starts */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=500, Units="cm"))
+	float LootSpawnRadius = 5000.f;
+
+	/** Crates won't spawn closer than this to each other */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, Units="cm"))
+	float LootMinSpacing = 500.f;
+
+	/** On maps with outposts: crates scattered in the open (roadsides, forests) on top of the outpost loot */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=500))
+	int32 WildCrateCount = 30;
+
+	/** On maps with outposts: how far from the map centre wild crates can appear */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=500, Units="cm"))
+	float WildCrateRadius = 130000.f;
+
+	/** Crates currently on the map */
+	TArray<TWeakObjectPtr<AVectraLootContainer>> SpawnedCrates;
+
+	/** Which outpost each crate belongs to (so it respawns at the same outpost) */
+	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AVectraPOIMarker>> CrateHomes;
+
+	/** Outposts on this map (empty on the old test level) */
+	TArray<TWeakObjectPtr<AVectraPOIMarker>> POIs;
+
+	/** Spawns one crate of the given type at a random spot. Returns true on success */
+	bool SpawnLootCrate(bool bMilitary);
+
+	/** Spawns one crate around an outpost, or anywhere in the wild when Home is null */
+	bool SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home);
+
+	/** Spawns a crate of the given type at a ground point */
+	AVectraLootContainer* SpawnCrateAt(bool bMilitary, const FVector& GroundPoint);
+
+	/** Spawns the starting set of crates */
+	void SpawnInitialLoot();
+
+	UFUNCTION()
+	void OnLootCrateDestroyed(AActor* DestroyedActor);
+
+	FTimerHandle InitialLootTimer;
+
+protected:
+
+	/** Gameplay initialization */
+	virtual void BeginPlay() override;
+
+public:
+
+	/** Increases the score for the given team */
+	void IncrementTeamScore(uint8 TeamByte);
+};

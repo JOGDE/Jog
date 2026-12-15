@@ -1,0 +1,22 @@
+# Unreal build output and caches (Unreal rebuilds these itself)
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+
+# compiled helper for the world generator (rebuild with gcc, see Tools/WorldGen)
+Tools/WorldGen/*.so
+Tools/WorldGen/__pycache__/
+
+# OS junk
+.DS_Store
+Thumbs.db
