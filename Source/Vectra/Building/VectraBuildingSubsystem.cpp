@@ -4,6 +4,8 @@
 #include "Building/VectraBuildingPiece.h"
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceNode.h"
+#include "Inventory/VectraInventoryComponent.h"
+#include "World/VectraWorldState.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -26,6 +28,13 @@ void UVectraBuildingSubsystem::RegisterPiece(AVectraBuildingPiece* Piece)
 
 	Buildings.FindOrAdd(Piece->BuildingId).AddUnique(Piece);
 	NextBuildingId = FMath::Max(NextBuildingId, Piece->BuildingId + 1);
+
+	// the server starts paying upkeep once there's something to pay for
+	UWorld* World = GetWorld();
+	if (World && Piece->HasAuthority() && !World->GetTimerManager().IsTimerActive(UpkeepTimer))
+	{
+		World->GetTimerManager().SetTimer(UpkeepTimer, this, &UVectraBuildingSubsystem::RunUpkeep, UpkeepInterval, true);
+	}
 }
 
 void UVectraBuildingSubsystem::UnregisterPiece(AVectraBuildingPiece* Piece)
@@ -630,13 +639,40 @@ bool UVectraBuildingSubsystem::ValidatePlacement(FVectraBuildPlacement& P, const
 //  Privilege
 // =====================================================================================
 
+bool UVectraBuildingSubsystem::IsAuthorizedOnCupboard(const AVectraBuildingPiece* Cupboard, const FString& PlayerId) const
+{
+	if (!Cupboard || PlayerId.IsEmpty())
+	{
+		return false;
+	}
+
+	if (Cupboard->IsAuthorized(PlayerId))
+	{
+		return true;
+	}
+
+	// teammates of anyone on the list count too
+	const AVectraWorldState* State = AVectraWorldState::Get(this);
+	if (State)
+	{
+		for (const FString& Other : Cupboard->AuthorizedPlayers)
+		{
+			if (State->AreTeammates(Other, PlayerId))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool UVectraBuildingSubsystem::IsBuildingBlocked(const FVector& Location, const FString& PlayerId) const
 {
 	for (const TPair<int32, TArray<TWeakObjectPtr<AVectraBuildingPiece>>>& Pair : Buildings)
 	{
 		const AVectraBuildingPiece* Cupboard = FindCupboard(Pair.Key);
-		if (Cupboard && !Cupboard->IsAuthorized(PlayerId) &&
-			FVector::DistSquared(Cupboard->GetActorLocation(), Location) < FMath::Square(PrivilegeRadius))
+		if (Cupboard && FVector::DistSquared(Cupboard->GetActorLocation(), Location) < FMath::Square(PrivilegeRadius) &&
+			!IsAuthorizedOnCupboard(Cupboard, PlayerId))
 		{
 			return true;
 		}
@@ -645,15 +681,175 @@ bool UVectraBuildingSubsystem::IsBuildingBlocked(const FVector& Location, const 
 	return false;
 }
 
-bool UVectraBuildingSubsystem::CanUseDoor(const AVectraBuildingPiece* Door, const FString& PlayerId) const
+bool UVectraBuildingSubsystem::HasBuildingPrivilege(const FVector& Location, const FString& PlayerId) const
 {
-	if (!Door)
+	for (const TPair<int32, TArray<TWeakObjectPtr<AVectraBuildingPiece>>>& Pair : Buildings)
 	{
-		return false;
+		const AVectraBuildingPiece* Cupboard = FindCupboard(Pair.Key);
+		if (Cupboard && FVector::DistSquared(Cupboard->GetActorLocation(), Location) < FMath::Square(PrivilegeRadius) &&
+			IsAuthorizedOnCupboard(Cupboard, PlayerId))
+		{
+			return true;
+		}
 	}
 
-	const AVectraBuildingPiece* Cupboard = FindCupboard(Door->BuildingId);
-	return !Cupboard || Cupboard->IsAuthorized(PlayerId);
+	return false;
+}
+
+// =====================================================================================
+//  Upkeep and decay
+// =====================================================================================
+
+void UVectraBuildingSubsystem::GetUpkeepPerDay(int32 BuildingId, TMap<FName, float>& OutCost) const
+{
+	OutCost.Reset();
+	const TArray<TWeakObjectPtr<AVectraBuildingPiece>>* List = GetBuilding(BuildingId);
+	if (!List)
+	{
+		return;
+	}
+
+	for (const TWeakObjectPtr<AVectraBuildingPiece>& Entry : *List)
+	{
+		const AVectraBuildingPiece* Piece = Entry.Get();
+		FName Item;
+		float PerDay = 0.f;
+		if (Piece && !Piece->IsActorBeingDestroyed() && VectraBuild::GetUpkeepPerDay(Piece->PieceType, Piece->Grade, Item, PerDay))
+		{
+			OutCost.FindOrAdd(Item) += PerDay;
+		}
+	}
+}
+
+FString UVectraBuildingSubsystem::DescribeUpkeep(int32 BuildingId) const
+{
+	TMap<FName, float> Cost;
+	GetUpkeepPerDay(BuildingId, Cost);
+
+	const AVectraBuildingPiece* Cupboard = FindCupboard(BuildingId);
+	const UVectraInventoryComponent* Stock = Cupboard ? Cupboard->GetUpkeepInventory() : nullptr;
+
+	if (Cost.Num() == 0)
+	{
+		return TEXT("Upkeep: nothing (twig only)");
+	}
+
+	FString Line = TEXT("Upkeep per day: ");
+	float Hours = TNumericLimits<float>::Max();
+	bool bFirst = true;
+	for (const TPair<FName, float>& Pair : Cost)
+	{
+		Line += FString::Printf(TEXT("%s%d %s"), bFirst ? TEXT("") : TEXT(", "), FMath::CeilToInt(Pair.Value), *VectraItems::GetDisplayName(Pair.Key).ToString());
+		bFirst = false;
+		const int32 Have = Stock ? Stock->CountItem(Pair.Key) : 0;
+		Hours = FMath::Min(Hours, Have / Pair.Value * 24.f);
+	}
+
+	if (Hours < 1.f)
+	{
+		return Line + TEXT("\nNOT PROTECTED: the base is decaying. Put resources in here");
+	}
+	if (Hours > 24.f * 7.f)
+	{
+		return Line + TEXT("\nProtected for over a week");
+	}
+	return Line + FString::Printf(TEXT("\nProtected for %dh"), FMath::FloorToInt(Hours));
+}
+
+void UVectraBuildingSubsystem::RunUpkeep()
+{
+	UWorld* World = GetWorld();
+	if (!World || World->bIsTearingDown)
+	{
+		return;
+	}
+
+	const float DayFraction = UpkeepInterval / 86400.f;
+	const float HourFraction = UpkeepInterval / 3600.f;
+
+	TArray<int32> Ids;
+	Buildings.GetKeys(Ids);
+
+	for (const int32 BuildingId : Ids)
+	{
+		const TArray<TWeakObjectPtr<AVectraBuildingPiece>>* List = GetBuilding(BuildingId);
+		if (!List)
+		{
+			continue;
+		}
+
+		AVectraBuildingPiece* Cupboard = FindCupboard(BuildingId);
+		UVectraInventoryComponent* Stock = Cupboard ? Cupboard->GetUpkeepInventory() : nullptr;
+
+		// pay this interval's share, item by item. Whatever can't be paid decays
+		TSet<FName> Unpaid;
+		if (Stock)
+		{
+			TMap<FName, float> Cost;
+			GetUpkeepPerDay(BuildingId, Cost);
+			TMap<FName, float>& Debt = UpkeepDebt.FindOrAdd(BuildingId);
+
+			for (const TPair<FName, float>& Pair : Cost)
+			{
+				float& Owed = Debt.FindOrAdd(Pair.Key);
+				Owed += Pair.Value * DayFraction;
+				const int32 Whole = FMath::FloorToInt(Owed);
+				if (Whole <= 0)
+				{
+					continue;
+				}
+
+				if (Stock->CountItem(Pair.Key) >= Whole)
+				{
+					Stock->RemoveItem(Pair.Key, Whole);
+					Owed -= Whole;
+				}
+				else
+				{
+					Unpaid.Add(Pair.Key);
+					Owed = 0.f;   // don't pile up a debt; the base decays instead
+				}
+			}
+		}
+
+		// decay: pieces with no cupboard at all, or whose resource ran out
+		TArray<AVectraBuildingPiece*> ToDecay;
+		for (const TWeakObjectPtr<AVectraBuildingPiece>& Entry : *List)
+		{
+			AVectraBuildingPiece* Piece = Entry.Get();
+			if (!Piece || Piece->IsActorBeingDestroyed() || Piece->PieceType == EVectraPieceType::ToolCupboard)
+			{
+				continue;
+			}
+
+			bool bDecays = !Cupboard;
+			if (!bDecays)
+			{
+				FName Item;
+				float PerDay = 0.f;
+				bDecays = VectraBuild::GetUpkeepPerDay(Piece->PieceType, Piece->Grade, Item, PerDay) && Unpaid.Contains(Item);
+			}
+
+			if (bDecays)
+			{
+				ToDecay.Add(Piece);
+			}
+		}
+
+		for (AVectraBuildingPiece* Piece : ToDecay)
+		{
+			Piece->ApplyDecay(Piece->GetMaxHealth() * HourFraction / VectraBuild::GetDecayHours(Piece->Grade));
+		}
+	}
+
+	// forget debts of buildings that are gone
+	for (auto It = UpkeepDebt.CreateIterator(); It; ++It)
+	{
+		if (!Buildings.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 // =====================================================================================

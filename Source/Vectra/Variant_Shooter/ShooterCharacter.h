@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "VectraCharacter.h"
 #include "ShooterWeaponHolder.h"
+#include "Crafting/VectraSleepingBag.h"
 #include "ShooterCharacter.generated.h"
 
 class AShooterWeapon;
@@ -15,6 +16,7 @@ class UInputMappingContext;
 class UVectraBuildComponent;
 class UVectraGatherComponent;
 class UVectraSurvivalComponent;
+class UVectraAbilityComponent;
 class UVectraCraftingComponent;
 class UVectraInventoryComponent;
 class AVectraLootContainer;
@@ -58,6 +60,14 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraSurvivalComponent* SurvivalComponent;
 
+	/** The character picked (Vex, Warden...): Q / Z abilities and passive */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraAbilityComponent* AbilityComponent;
+
+	/** Worn armor: slot 0 head, 1 chest, 2 legs */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraInventoryComponent* WearInventory;
+
 protected:
 
 	/** Fire weapon input action */
@@ -90,13 +100,29 @@ protected:
 	UPROPERTY(Transient)
 	TArray<UInputAction*> VectraHotbarActions;
 
+	/** Q tactical, Z ultimate, H character select, L lock menu, T team invite. Created in code */
+	UPROPERTY(Transient)
+	UInputAction* VectraTacticalAction;
+
+	UPROPERTY(Transient)
+	UInputAction* VectraUltimateAction;
+
+	UPROPERTY(Transient)
+	UInputAction* VectraHeroSelectAction;
+
+	UPROPERTY(Transient)
+	UInputAction* VectraLockMenuAction;
+
+	UPROPERTY(Transient)
+	UInputAction* VectraTeamInviteAction;
+
 	/** Hotbar slot in hand (-1 = nothing). Server-owned */
 	UPROPERTY(Replicated)
 	int32 SelectedHotbarSlot = -1;
 
-	/** Container this player currently has open (server-set, sent to the owning client) */
+	/** What this player has open: a crate, box, furnace, tool cupboard... anything with an inventory (server-set, sent to the owner) */
 	UPROPERTY(ReplicatedUsing=OnRep_LootingContainer)
-	TObjectPtr<AVectraLootContainer> LootingContainer;
+	TObjectPtr<AActor> LootingContainer;
 
 	/** Walk further than this from an open container and it closes */
 	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta = (Units = "cm"))
@@ -108,6 +134,16 @@ protected:
 
 	/** Local-only UI state */
 	bool bInventoryOpen = false;
+	bool bHeroSelectOpen = false;
+	TWeakObjectPtr<AActor> LockPanelTarget;
+	bool bLockPanelSetMode = false;
+	TWeakObjectPtr<AShooterCharacter> FocusedDowned;
+
+	/** Whether the mouse is currently freed for UI (applied in Tick when windows open/close) */
+	bool bMouseModeUI = false;
+
+	/** Local: we already clicked a respawn option */
+	bool bRespawnRequested = false;
 	TWeakObjectPtr<AActor> FocusedInteractable;
 	FText InteractPromptText;
 	float InteractTraceCooldown = 0.0f;
@@ -137,6 +173,52 @@ protected:
 
 	/** Server time of the last damage we took */
 	double LastDamageTime = -100.0;
+
+	// ---------- downed / revive ----------
+
+	/** On a team, a lethal hit knocks you down instead; a teammate can pick you up (E) */
+	UPROPERTY(ReplicatedUsing=OnRep_Downed)
+	bool bDowned = false;
+
+	/** Bleed-out pool while downed (100-HP scale): drains over 30 s, damage takes it faster */
+	UPROPERTY(Replicated)
+	float DownedHealth = 0.0f;
+
+	/** 0..1 while someone is picking you up */
+	UPROPERTY(Replicated)
+	float ReviveProgress = 0.0f;
+
+	/** Server: who is picking us up */
+	TWeakObjectPtr<AShooterCharacter> Reviver;
+
+	UFUNCTION()
+	void OnRep_Downed();
+
+	/** Server */
+	bool ShouldGoDowned() const;
+	void EnterDowned();
+	void FinishRevive();
+	void TickDowned(float DeltaSeconds);
+
+	// ---------- death screen / respawn ----------
+
+	/** Bags and beacons we can wake up on (sent to the owner when we die) */
+	UPROPERTY(Replicated)
+	TArray<FVectraRespawnOption> RespawnOptions;
+
+	/** Server time we died */
+	double DeathTime = 0.0;
+	bool bRespawnChosen = false;
+
+	// ---------- scan markers (local) ----------
+
+	struct FVectraMarker
+	{
+		FVector Location;
+		uint8 Kind = 0;
+		double Expires = 0.0;
+	};
+	TArray<FVectraMarker> Markers;
 
 	/** Recoil still waiting to be applied to the view (degrees). Spread over a few frames so kicks feel smooth */
 	FVector2D PendingRecoil = FVector2D::ZeroVector;
@@ -223,6 +305,35 @@ protected:
 	// ---------- Vectra: looting ----------
 
 	void EnsureInventoryInput();
+
+	/** Shows / hides the mouse depending on which windows are open */
+	void RefreshMouseMode();
+
+	/** Server: armor reduction, headshots, character passives */
+	float ModifyIncomingDamage(float Damage, struct FDamageEvent const& DamageEvent, AActor* DamageCauser);
+
+	/** The thing under the crosshair that a lock can go on (door or box) */
+	AActor* TraceForLockable(float Distance) const;
+
+	// ---------- Vectra: abilities, locks, teams (input) ----------
+
+	void DoTactical();
+	void DoUltimate();
+	void DoHeroSelect();
+	void DoLockMenu();
+	void DoTeamInvite();
+
+	/** Left click while holding a key lock or code lock */
+	bool TryAttachHeldLock();
+
+	UFUNCTION(Server, Reliable)
+	void ServerStartRevive(AShooterCharacter* Target);
+
+	UFUNCTION(Server, Reliable)
+	void ServerEquipArmor(int32 Index);
+
+	UFUNCTION(Server, Reliable)
+	void ServerUnequipArmor(int32 WearIndex);
 	void DoInteract();
 	void DoToggleInventory();
 	void SetInventoryOpen(bool bOpen);
@@ -352,6 +463,9 @@ protected:
 	/** Called from the respawn timer to destroy this character and force the PC to respawn */
 	void OnRespawn();
 
+	/** Server: hand the choice of bag to the controller and start the respawn timer */
+	void BeginRespawn(int32 BagId);
+
 public:
 
 	/** Returns true if the character is dead */
@@ -369,6 +483,86 @@ public:
 
 	UVectraSurvivalComponent* GetSurvivalComponent() const { return SurvivalComponent; }
 
+	UVectraAbilityComponent* GetAbilityComponent() const { return AbilityComponent; }
+
+	UVectraInventoryComponent* GetWearInventory() const { return WearInventory; }
+
+	// ---------- Vectra: downed / revive ----------
+
+	bool IsDowned() const { return bDowned; }
+	float GetDownedHealthPercent() const { return FMath::Clamp(DownedHealth / 100.0f, 0.0f, 1.0f); }
+	float GetReviveProgress() const { return ReviveProgress; }
+
+	/** Downed teammate under the crosshair (local) */
+	AShooterCharacter* GetFocusedDowned() const { return FocusedDowned.Get(); }
+
+	// ---------- Vectra: death screen ----------
+
+	const TArray<FVectraRespawnOption>& GetRespawnOptions() const { return RespawnOptions; }
+
+	/** Death screen button (local). 0 = a random beach */
+	void RequestRespawn(int32 BagId);
+
+	UFUNCTION(Server, Reliable)
+	void ServerChooseRespawn(int32 BagId);
+
+	// ---------- Vectra: locks ----------
+
+	/** Server -> owner: show the keypad for a door / box (bSetCode = the "pick a code" version) */
+	UFUNCTION(Client, Reliable)
+	void ClientOpenLockPanel(AActor* Target, bool bSetCode);
+
+	/** Keypad buttons. Action is a VectraLocks::EAction */
+	UFUNCTION(Server, Reliable)
+	void ServerLockAction(AActor* Target, uint8 Action, const FString& Code);
+
+	void OpenLockPanel(AActor* Target, bool bSetCode);
+	void CloseLockPanel();
+	AActor* GetLockPanelTarget() const { return LockPanelTarget.Get(); }
+	bool IsLockPanelSetMode() const { return bLockPanelSetMode; }
+
+	// ---------- Vectra: teams ----------
+
+	/** Name of whoever invited us (owner only, empty = none) */
+	UPROPERTY(Replicated)
+	FString PendingInviteFrom;
+
+	/** Server: the world state tells us about an invite */
+	void SetPendingInviteFrom(const FString& InviterName) { PendingInviteFrom = InviterName; }
+
+	UFUNCTION(Server, Reliable)
+	void ServerTeamInvite(AShooterCharacter* Target);
+
+	UFUNCTION(Server, Reliable)
+	void ServerTeamAccept();
+
+	UFUNCTION(Server, Reliable)
+	void ServerTeamDecline();
+
+	UFUNCTION(Server, Reliable)
+	void ServerTeamLeave();
+
+	/** Tool cupboard window buttons: 0 = take me off the list, 1 = clear the list */
+	UFUNCTION(Server, Reliable)
+	void ServerCupboardAction(uint8 Action);
+
+	// ---------- Vectra: characters ----------
+
+	bool IsHeroSelectOpen() const { return bHeroSelectOpen; }
+	void SetHeroSelectOpen(bool bOpen);
+
+	UFUNCTION(Server, Reliable)
+	void ServerPickHero(uint8 Hero);
+
+	/** Server -> client: heat scan / recon drone / Warden's sense. Kind 0 scan, 1 sense, 2 drone */
+	UFUNCTION(Client, Unreliable)
+	void ClientShowMarkers(const TArray<FVector_NetQuantize>& Locations, uint8 Kind, float Duration);
+
+	/** Live markers for the HUD: location and kind */
+	void GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) const;
+
+	/** Server: pushes the hero the world state has for us into the ability component */
+	void SyncHeroFromWorldState();
 	// ---------- Vectra: health ----------
 
 	float GetHealth() const { return CurrentHP; }
@@ -448,7 +642,20 @@ public:
 	void DoBuildCycle();
 	void DoBuildRotate();
 
-	AVectraLootContainer* GetLootingContainer() const { return LootingContainer; }
+	/** The open crate / box / furnace, if it's a loot container */
+	AVectraLootContainer* GetLootingContainer() const;
+
+	/** Whatever is open (could be a tool cupboard) */
+	AActor* GetLootingActor() const { return LootingContainer; }
+
+	/** The open thing's inventory */
+	UVectraInventoryComponent* GetLootingInventory() const;
+
+	/** Title for the loot window */
+	FText GetLootingTitle() const;
+
+	/** Inventory, keypad, character select or the death screen is up */
+	bool IsAnyWindowOpen() const;
 	bool IsInventoryOpen() const { return bInventoryOpen; }
 	FText GetInteractPromptText() const { return InteractPromptText; }
 	int32 GetSelectedHotbarSlot() const { return SelectedHotbarSlot; }
@@ -456,8 +663,8 @@ public:
 	/** Called by the inventory UI */
 	void HandleInventorySlotClicked(UVectraInventoryComponent* SlotInventory, int32 Index, bool bRightClick);
 
-	/** Server: opens a container for this player */
-	void StartLooting(AVectraLootContainer* Container);
+	/** Server: opens anything with an inventory (crate, box, furnace, tool cupboard) for this player */
+	void StartLooting(AActor* Container);
 
 	/** Server: closes the open container */
 	void StopLooting();

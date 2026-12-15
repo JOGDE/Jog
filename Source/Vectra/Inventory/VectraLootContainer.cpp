@@ -49,9 +49,10 @@ void AVectraLootContainer::BeginPlay()
 	// size the inventory before its own BeginPlay runs (inside Super::BeginPlay)
 	switch (ContainerType)
 	{
-	case EVectraContainerType::DeathBag:      Inventory->NumSlots = 36; break;
+	case EVectraContainerType::DeathBag:      Inventory->NumSlots = 42; break;   // backpack + hotbar + 3 worn
 	case EVectraContainerType::MilitaryCrate: Inventory->NumSlots = 12; break;
 	case EVectraContainerType::Furnace:       Inventory->NumSlots = 6; bDestroyWhenEmpty = false; break;
+	case EVectraContainerType::Storage:       bDestroyWhenEmpty = false; break;   // size set by the box itself
 	default:                                  Inventory->NumSlots = 12; break;
 	}
 
@@ -70,7 +71,7 @@ void AVectraLootContainer::BeginPlay()
 				SetLifeSpan(DeathBagLifetime);
 			}
 		}
-		else if (ContainerType != EVectraContainerType::Furnace)
+		else if (ContainerType != EVectraContainerType::Furnace && ContainerType != EVectraContainerType::Storage)
 		{
 			ApplyDefaultLootTable();
 			RollLoot();
@@ -183,12 +184,29 @@ void AVectraLootContainer::FillFromStacks(const TArray<FVectraItemStack>& Stacks
 		return;
 	}
 
+	int32 NextFree = 0;
 	for (const FVectraItemStack& Stack : Stacks)
 	{
-		if (!Stack.IsEmpty())
+		if (Stack.IsEmpty())
 		{
-			Inventory->AddItem(Stack.ItemId, Stack.Quantity);
+			continue;
 		}
+
+		// single items (guns, keys) keep their extra data (rounds loaded, which door the key opens)
+		if (VectraItems::GetMaxStack(Stack.ItemId) == 1)
+		{
+			while (NextFree < Inventory->GetSlots().Num() && !Inventory->GetSlot(NextFree).IsEmpty())
+			{
+				++NextFree;
+			}
+			if (NextFree < Inventory->GetSlots().Num())
+			{
+				Inventory->SetSlot(NextFree, Stack);
+				continue;
+			}
+		}
+
+		Inventory->AddItem(Stack.ItemId, Stack.Quantity);
 	}
 
 	bWasFilled = true;

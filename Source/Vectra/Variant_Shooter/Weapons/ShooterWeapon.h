@@ -104,6 +104,19 @@ protected:
 	/** Index of the next pattern entry */
 	int32 RecoilShotIndex = 0;
 
+	/** Which gun item this is (several items share one weapon Blueprint). Drives stats and recoil */
+	UPROPERTY(ReplicatedUsing=OnRep_GunItem)
+	FName GunItem;
+
+	UFUNCTION()
+	void OnRep_GunItem();
+
+	/** From the gun table: seconds to reload, damage per bullet on the 100-HP scale (<= 0 = the projectile's own), pellets */
+	float ReloadTime = 2.0f;
+	float ShotDamage = -1.0f;
+	int32 Pellets = 1;
+	float PelletSpreadDeg = 0.0f;
+
 	/** Name of the first person muzzle socket where projectiles will spawn */
 	UPROPERTY(EditAnywhere, Category="Aim")
 	FName MuzzleSocketName;
@@ -232,6 +245,12 @@ public:
 
 	/** Server: sets the loaded rounds */
 	void SetBullets(int32 Count);
+
+	/** Server (and owner, through replication): becomes this gun item, taking its magazine, fire rate, damage and recoil pattern */
+	void ApplyGunStats(FName Item);
+
+	FName GetGunItem() const { return GunItem; }
+	float GetReloadTime() const { return ReloadTime; }
 
 	void SetReloading(bool bNew) { bReloading = bNew; }
 	bool IsReloading() const { return bReloading; }
