@@ -2870,7 +2870,7 @@ void AShooterCharacter::GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) con
 
 bool AShooterCharacter::IsAnyWindowOpen() const
 {
-	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || bPauseMenuOpen || LockPanelTarget.IsValid())
+	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || bPauseMenuOpen || LockPanelTarget.IsValid() || TechTreeLevel > 0)
 	{
 		return true;
 	}
