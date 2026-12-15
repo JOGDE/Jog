@@ -1305,7 +1305,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 		TArray<TPair<FString, TArray<int32>>> Branches;
 		VectraCrafting::GetTechTree(Level, Branches);
 
-		TSharedRef<SHorizontalBox> Columns = SNew(SHorizontalBox);
+		TSharedRef<SHorizontalBox> TreeColumns = SNew(SHorizontalBox);
 		for (const TPair<FString, TArray<int32>>& Branch : Branches)
 		{
 			TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
@@ -1388,7 +1388,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 				];
 			}
 
-			Columns->AddSlot().AutoWidth().Padding(FMargin(4.f, 0.f))
+			TreeColumns->AddSlot().AutoWidth().Padding(FMargin(4.f, 0.f))
 			[
 				Column
 			];
@@ -1399,7 +1399,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 			SNew(SBox)
 			.Visibility_Lambda([Weak, Level]() { return (Weak.IsValid() && Weak->GetTechTreeLevel() == Level) ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
-				Columns
+				TreeColumns
 			]
 		];
 	}
