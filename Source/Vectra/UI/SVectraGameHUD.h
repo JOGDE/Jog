@@ -8,6 +8,7 @@
 class AShooterCharacter;
 class UVectraInventoryComponent;
 class SUniformGridPanel;
+class SVerticalBox;
 class STextBlock;
 
 /**
@@ -31,6 +32,9 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	/** Draws scan / drone / sense markers over the world */
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
 private:
 
 	/** Builds one slot box bound live to an inventory slot */
@@ -42,6 +46,27 @@ private:
 	/** Rebuilds the container side when we start looting something else */
 	void RebuildContainerGrid();
 
+	/** Health / food / water, downed and revive bars, wipe timer, abilities (bottom left) */
+	TSharedRef<SWidget> MakeStatusPanel();
+
+	/** Your team and team invites (top left) */
+	TSharedRef<SWidget> MakeTeamPanel();
+
+	/** Code lock / key lock keypad (centre) */
+	TSharedRef<SWidget> MakeKeypad();
+
+	/** Pick one of the five characters (centre) */
+	TSharedRef<SWidget> MakeHeroSelect();
+
+	/** Pick a sleeping bag or the beach (centre) */
+	TSharedRef<SWidget> MakeDeathScreen();
+
+	/** Rebuilds the bag list on the death screen */
+	void RebuildDeathList();
+
+	/** Sends a keypad button to the server */
+	void KeypadAction(uint8 Action);
+
 	UVectraInventoryComponent* GetPlayerInventory() const;
 	UVectraInventoryComponent* GetContainerInventory() const;
 
@@ -50,9 +75,19 @@ private:
 	TSharedPtr<SUniformGridPanel> HotbarGrid;
 	TSharedPtr<SUniformGridPanel> BackpackGrid;
 	TSharedPtr<SUniformGridPanel> ContainerGrid;
+	TSharedPtr<SUniformGridPanel> WearGrid;
+	TSharedPtr<SVerticalBox> DeathList;
+
+	/** Digits typed on the keypad */
+	FString KeypadEntry;
+
+	/** Death screen: the option list we built, and when we saw it (to count cooldowns down) */
+	int32 BuiltDeathSignature = -1;
+	double DeathListTime = 0.0;
 
 	/** What the player grids were last built for (rebuilt after a respawn swaps inventories) */
 	TWeakObjectPtr<UVectraInventoryComponent> BuiltPlayerInventory;
+	TWeakObjectPtr<UVectraInventoryComponent> BuiltWearInventory;
 
 	/** What the container grid was last built for */
 	TWeakObjectPtr<UVectraInventoryComponent> BuiltContainerInventory;

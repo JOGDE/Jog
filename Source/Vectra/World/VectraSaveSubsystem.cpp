@@ -85,11 +85,13 @@ bool UVectraSaveSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType
 bool UVectraSaveSubsystem::IsServerWorld() const
 {
 	const UWorld* World = GetWorld();
-	if (!World || World->GetNetMode() == NM_Client)
-	{
-		return false;
-	}
-	return bSaveInEditor || !World->IsPlayInEditor();
+	return World && World->GetNetMode() != NM_Client;
+}
+
+bool UVectraSaveSubsystem::CanWriteSave() const
+{
+	const UWorld* World = GetWorld();
+	return IsServerWorld() && (bSaveInEditor || !World->IsPlayInEditor());
 }
 
 FString UVectraSaveSubsystem::GetSlotName() const
@@ -153,7 +155,7 @@ void UVectraSaveSubsystem::EnsureLoaded()
 
 	const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
 
-	if (UGameplayStatics::DoesSaveGameExist(GetSlotName(), 0))
+	if (CanWriteSave() && UGameplayStatics::DoesSaveGameExist(GetSlotName(), 0))
 	{
 		Data = Cast<UVectraWorldSave>(UGameplayStatics::LoadGameFromSlot(GetSlotName(), 0));
 	}
@@ -175,7 +177,10 @@ void UVectraSaveSubsystem::EnsureLoaded()
 		Data->WipeNumber = Next;
 		Data->WipeEndUnix = ComputeNextWipe(Now);
 		UE_LOG(LogVectraSave, Log, TEXT("Wipe time passed while the server was off: starting wipe %d"), Next);
-		UGameplayStatics::SaveGameToSlot(Data, GetSlotName(), 0);
+		if (CanWriteSave())
+		{
+			UGameplayStatics::SaveGameToSlot(Data, GetSlotName(), 0);
+		}
 		return;
 	}
 
@@ -439,7 +444,7 @@ void UVectraSaveSubsystem::CaptureWorld()
 
 void UVectraSaveSubsystem::SaveNow(bool bAsync)
 {
-	if (!IsServerWorld() || bWiping)
+	if (!CanWriteSave() || bWiping)
 	{
 		return;
 	}
@@ -506,7 +511,10 @@ void UVectraSaveSubsystem::WipeNow()
 	Data = NewObject<UVectraWorldSave>(this);
 	Data->WipeNumber = Next;
 	Data->WipeEndUnix = ComputeNextWipe(FDateTime::UtcNow().ToUnixTimestamp());
-	UGameplayStatics::SaveGameToSlot(Data, GetSlotName(), 0);
+	if (CanWriteSave())
+	{
+		UGameplayStatics::SaveGameToSlot(Data, GetSlotName(), 0);
+	}
 	UE_LOG(LogVectraSave, Log, TEXT("WIPE: starting wipe %d"), Next);
 
 	for (TActorIterator<AShooterCharacter> It(World); It; ++It)

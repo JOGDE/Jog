@@ -503,6 +503,8 @@ public:
 	/** Death screen button (local). 0 = a random beach */
 	void RequestRespawn(int32 BagId);
 
+	bool HasRequestedRespawn() const { return bRespawnRequested; }
+
 	UFUNCTION(Server, Reliable)
 	void ServerChooseRespawn(int32 BagId);
 

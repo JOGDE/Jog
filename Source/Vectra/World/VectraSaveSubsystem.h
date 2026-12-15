@@ -75,6 +75,7 @@ public:
 protected:
 
 	bool IsServerWorld() const;
+	bool CanWriteSave() const;
 	FString GetSlotName() const;
 	void EnsureLoaded();
 	void SpawnSavedWorld();

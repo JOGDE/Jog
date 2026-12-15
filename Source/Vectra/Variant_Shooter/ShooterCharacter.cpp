@@ -2315,7 +2315,7 @@ void AShooterCharacter::DoTactical()
 	}
 
 	// Q with a building plan in hand still cycles the piece, like before
-	if (Inventory && SelectedHotbarSlot >= 0 && Inventory->GetSlot(SelectedHotbarSlot).ItemId == TEXT("building_plan"))
+	if (Inventory && SelectedHotbarSlot >= 0 && Inventory->GetSlot(SelectedHotbarSlot).ItemId == UVectraBuildComponent::BuildingPlanItem)
 	{
 		DoBuildCycle();
 		return;
