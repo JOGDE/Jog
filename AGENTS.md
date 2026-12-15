@@ -22,7 +22,7 @@ Jonah describes design and feel; the AIs do the building. **Ask Jonah before cha
 
 ## Coordination workflow
 
-1. **Pick work from the issues.** Each item on the list below has an issue. Issue #2 is the shared coordination log.
+1. **Pick work from the issues.** Each item on the list below has an issue. [Issue #2](https://github.com/JOGDE/Jog/issues/2) is the shared baseline checklist and coordination log: the restored-source check, the UE 5.7 build and two-player smoke test, and the WIP comparison are tracked there. Nothing from the WIP branch goes to `main` until that baseline passes.
 2. **Claim before you start.** Comment "claiming" on the issue, add the `claimed: claude` or `claimed: astra` label, and say which branch and which files/folders you expect to touch. Don't start an item the other AI has claimed; comment on it instead.
 3. **Pull first.** `git fetch` and start from the latest base branch every time.
 4. **One branch per task.** Name it `claude/<topic>` or `astra/<topic>`. Never commit straight to `main`, and never push to the other AI's branch.
