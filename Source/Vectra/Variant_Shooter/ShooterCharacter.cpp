@@ -3,6 +3,8 @@
 
 #include "ShooterCharacter.h"
 #include "Combat/VectraCharge.h"
+#include "Combat/VectraRaidTypes.h"
+#include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
 #include "ShooterWeapon.h"
@@ -450,6 +452,12 @@ void AShooterCharacter::DoStartFiring()
 
 	// breach and shaped charges: stick it where we're looking
 	if (AVectraCharge::HandlePrimary(this))
+	{
+		return;
+	}
+
+	// thrown explosives and the rocket launcher
+	if (VectraRaid::HandlePrimary(this))
 	{
 		return;
 	}
@@ -1310,6 +1318,13 @@ void AShooterCharacter::ServerTransferSlot_Implementation(UVectraInventoryCompon
 		return;
 	}
 
+	// the auto-sentry only takes a gun and that gun's ammo
+	if (AVectraAutoSentry* Sentry = Cast<AVectraAutoSentry>(To->GetOwner()))
+	{
+		Sentry->AcceptFrom(this, From, Index);
+		return;
+	}
+
 	UVectraInventoryComponent::TransferSlot(From, Index, To);
 }
 
@@ -1713,6 +1728,32 @@ void AShooterCharacter::OnWeaponEmpty(AShooterWeapon* Weapon)
 	{
 		DoReload();
 	}
+}
+
+void AShooterCharacter::ClientSetRooted_Implementation(float Seconds)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp || HasAuthority())
+	{
+		return;
+	}
+
+	MoveComp->StopMovementImmediately();
+	MoveComp->DisableMovement();
+	TWeakObjectPtr<UCharacterMovementComponent> WeakMove = MoveComp;
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [WeakMove]()
+	{
+		if (WeakMove.IsValid() && WeakMove->MovementMode == MOVE_None)
+		{
+			WeakMove->SetMovementMode(MOVE_Walking);
+		}
+	}), Seconds, false);
+}
+
+void AShooterCharacter::ServerUseRaidItem_Implementation()
+{
+	VectraRaid::ServerUse(this);
 }
 
 void AShooterCharacter::ServerPlaceCharge_Implementation()

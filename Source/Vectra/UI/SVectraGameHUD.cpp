@@ -38,6 +38,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Defense/VectraAutoSentry.h"
 
 namespace VectraHUD
 {
@@ -440,6 +441,57 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 									SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Clear everyone  ")))
 								]
 							]
+						]
+						// tool cupboard: Core Registry raid log
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 10.f, 0.f, 0.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Regular", 10))
+							.ColorAndOpacity(FLinearColor(0.55f, 1.f, 0.6f))
+							.WrapTextAt(420.f)
+							.Visibility_Lambda([this]()
+							{
+								return (Character.IsValid() && Cast<AVectraBuildingPiece>(Character->GetLootingActor())) ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.Text_Lambda([this]()
+							{
+								const AVectraBuildingPiece* Cupboard = Character.IsValid() ? Cast<AVectraBuildingPiece>(Character->GetLootingActor()) : nullptr;
+								if (!Cupboard)
+								{
+									return FText::GetEmpty();
+								}
+								FString Text = TEXT("CORE REGISTRY  -  raid log");
+								if (Cupboard->RaidLog.Num() == 0)
+								{
+									Text += TEXT("\nNo damage recorded");
+								}
+								for (const FString& Line : Cupboard->RaidLog)
+								{
+									Text += TEXT("\n") + Line;
+								}
+								return FText::FromString(Text);
+							})
+						]
+						// auto-sentry / shotgun trap: what goes where
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 8.f, 0.f, 0.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Regular", 10))
+							.ColorAndOpacity(FLinearColor(0.8f, 0.85f, 1.f))
+							.WrapTextAt(420.f)
+							.Visibility_Lambda([this]()
+							{
+								return (Character.IsValid() && Cast<AVectraAutoSentry>(Character->GetLootingActor())) ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.Text_Lambda([this]()
+							{
+								const AVectraAutoSentry* Sentry = Character.IsValid() ? Cast<AVectraAutoSentry>(Character->GetLootingActor()) : nullptr;
+								return Sentry ? FText::FromString(Sentry->GetLoadoutHelp()) : FText::GetEmpty();
+							})
 						]
 					]
 

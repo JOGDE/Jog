@@ -7,7 +7,8 @@ This file is read automatically by Astra (OpenAI Codex) and is imported by `CLAU
 Jonah's multiplayer survival game in **Unreal Engine 5.7, C++**: Rust's survival/building/raiding loop + Apex Legends movement and characters + fixed (patterned) recoil on every gun, **no random bloom**. Target 300 players/server, teams of 5-6. Full design: `Docs/DESIGN.md`. Code map and status: `Docs/DEVELOPMENT.md`.
 
 Jonah describes design and feel; the AIs do the building. **Ask Jonah before changing a design decision.** Things he has decided:
-- One of each character per team. **No auto turrets.** Forge's ultimate is the Ferro Wall.
+- One of each character per team. Forge's ultimate is the Ferro Wall (no turret ability).
+- **Placeable auto turrets only** (Jonah, 2026-12-15, changing the earlier "no auto turrets"): the Sentinel Auto-Sentry is a deployable that shoots on its own, and only a gun and that gun's ammo go in it. No manually aimed mounted gun.
 - **No ability may get anyone inside a base** (no grappling building pieces, no deploying in enemy building privilege, scans don't reveal people inside their own base).
 - Everything wipes weekly; biomes can move between wipes, volcano stays centre; blueprints reset monthly; cosmetics permanent.
 - All terrain must be walkable. Volcanic area has the best loot.

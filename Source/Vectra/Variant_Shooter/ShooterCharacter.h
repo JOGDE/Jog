@@ -766,6 +766,14 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerPlaceCharge();
 
+	/** Server -> owner: held in place by a Jaw-Snare for a few seconds (the server does the same) */
+	UFUNCTION(Client, Reliable)
+	void ClientSetRooted(float Seconds);
+
+	/** Owner -> server: throw the held Slag-Flask / Blast-Pack / Pyre-Shaft, or fire the Apex-Breacher */
+	UFUNCTION(Server, Reliable)
+	void ServerUseRaidItem();
+
 	/** Server -> owner: a short message in the feed (e.g. "No Pistol Ammo") */
 	UFUNCTION(Client, Unreliable)
 	void ClientNotice(const FString& Message);

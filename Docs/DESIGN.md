@@ -44,7 +44,7 @@ Owner: Jonah. This is the source of truth for what the game should be. If someth
 | Forge | Engineer | Quick barricade | Ferro Wall | Builds/repairs 25% faster |
 
 - Optional 6th character (Phantom) for full 6-player teams.
-- **No auto turrets.** (Jonah rejected the turret idea; Forge's ult is the Ferro Wall.)
+- **Auto turrets: placeable only.** No turret ability (Forge's ult is the Ferro Wall). On 2026-12-15 Jonah approved the Sentinel Auto-Sentry, a deployable that shoots enemies by itself; only a gun and that gun's ammo can go in it. No manually aimed mounted gun.
 - **Rule: no ability can get anyone inside a base** (no grappling onto building pieces, no deploying inside someone else's building privilege, scans don't reveal people inside their own base).
 
 ## Crafting and progression

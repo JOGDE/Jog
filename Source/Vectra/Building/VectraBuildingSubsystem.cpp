@@ -97,7 +97,7 @@ AVectraBuildingPiece* UVectraBuildingSubsystem::FindWall(int32 BuildingId, const
 
 AVectraBuildingPiece* UVectraBuildingSubsystem::FindDoor(int32 BuildingId, const FIntVector& Edge) const
 {
-	return FindInBuilding(GetBuilding(BuildingId), [&](const AVectraBuildingPiece* P) { return P->PieceType == EVectraPieceType::Door && P->GridKey == Edge; });
+	return FindInBuilding(GetBuilding(BuildingId), [&](const AVectraBuildingPiece* P) { return IsInsert(P->PieceType) && P->GridKey == Edge; });
 }
 
 AVectraBuildingPiece* UVectraBuildingSubsystem::FindStairs(int32 BuildingId, const FIntVector& Cell) const
@@ -230,12 +230,12 @@ bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation
 		Anchor = FindNearestPiece(Hit.ImpactPoint, 450.f);
 	}
 
-	// doors go into the doorway you're looking at
-	if (Type == EVectraPieceType::Door)
+	// doors go into the doorway you're looking at (double/garage doors into a wall frame, bars into a window)
+	if (IsInsert(Type))
 	{
-		if (!Anchor || Anchor->PieceType != EVectraPieceType::Doorway)
+		if (!Anchor || Anchor->PieceType != GetInsertFrame(Type))
 		{
-			OutError = FText::FromString(TEXT("Aim at a doorway"));
+			OutError = FText::FromString(FString::Printf(TEXT("Aim at a %s"), *GetPieceName(GetInsertFrame(Type)).ToString().ToLower()));
 			return false;
 		}
 
@@ -368,6 +368,9 @@ static void PieceBlockingBox(EVectraPieceType Type, FVector& OutCentre, FVector&
 	case EVectraPieceType::Stairs:       OutCentre = FVector(0, 0, 150);  OutExtent = FVector(145, 135, 145); break;
 	case EVectraPieceType::ToolCupboard: OutCentre = FVector(0, 0, 90);   OutExtent = FVector(30, 30, 88);    break;
 	case EVectraPieceType::Door:         OutCentre = FVector(0, 0, 108);  OutExtent = FVector(53, 8, 106);    break;
+	case EVectraPieceType::DoubleDoor:
+	case EVectraPieceType::GarageDoor:   OutCentre = FVector(0, 0, 135);  OutExtent = FVector(118, 8, 133);   break;
+	case EVectraPieceType::WindowBars:   OutCentre = FVector(0, 0, 160);  OutExtent = FVector(48, 6, 48);     break;
 	case EVectraPieceType::LowWall:      OutCentre = FVector(0, 0, 50);   OutExtent = FVector(145, 10, 48);   break;
 	case EVectraPieceType::HalfWall:     OutCentre = FVector(0, 0, 75);   OutExtent = FVector(145, 10, 73);   break;
 	case EVectraPieceType::WallFrame:    OutCentre = FVector(0, 0, 285);  OutExtent = FVector(145, 10, 14);   break;   // frames: only the beam matters
@@ -610,16 +613,19 @@ bool UVectraBuildingSubsystem::ValidatePlacement(FVectraBuildPlacement& P, const
 		}
 
 		case EVectraPieceType::Door:
+		case EVectraPieceType::DoubleDoor:
+		case EVectraPieceType::GarageDoor:
+		case EVectraPieceType::WindowBars:
 		{
 			const AVectraBuildingPiece* Frame = FindWall(B, K);
-			if (!Frame || Frame->PieceType != EVectraPieceType::Doorway)
+			if (!Frame || Frame->PieceType != GetInsertFrame(P.Type))
 			{
-				return Fail(TEXT("Aim at a doorway"));
+				return Fail(*FString::Printf(TEXT("Aim at a %s"), *GetPieceName(GetInsertFrame(P.Type)).ToString().ToLower()));
 			}
 
 			if (FindDoor(B, K))
 			{
-				return Fail(TEXT("That doorway already has a door"));
+				return Fail(TEXT("That opening is already filled"));
 			}
 			break;
 		}
@@ -1034,7 +1040,7 @@ void UVectraBuildingSubsystem::RunStabilityChecks()
 					Ok.Add(Piece);
 				}
 			}
-			else if (Piece->PieceType == EVectraPieceType::Door)
+			else if (IsInsert(Piece->PieceType))
 			{
 				if (OkWalls.Contains(Piece->GridKey))
 				{

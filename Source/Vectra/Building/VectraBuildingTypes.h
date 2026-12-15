@@ -22,6 +22,10 @@ enum class EVectraPieceType : uint8
 	WallFrame,
 	FloorFrame,
 	Roof,
+	// raid update: these go into an opening the way a Door goes into a Doorway (keep new types at the end: saves store the number)
+	DoubleDoor,     // Twin-Hinged Bastion Doors, in a Wall Frame
+	GarageDoor,     // Roll-Rig Shutter, in a Wall Frame
+	WindowBars,     // Grate-Guard Window Bars, in a Window Wall
 	Count UMETA(Hidden),
 };
 
@@ -88,10 +92,35 @@ namespace VectraBuild
 			Type == EVectraPieceType::HalfWall || Type == EVectraPieceType::LowWall || Type == EVectraPieceType::WallFrame;
 	}
 
-	/** Pieces placed on cell edges (walls and doors) */
+	/** Doors that open and close and take a lock */
+	inline bool IsDoorType(EVectraPieceType Type)
+	{
+		return Type == EVectraPieceType::Door || Type == EVectraPieceType::DoubleDoor || Type == EVectraPieceType::GarageDoor;
+	}
+
+	/** Pieces that fill an opening in a wall slot (doors, window bars) */
+	inline bool IsInsert(EVectraPieceType Type)
+	{
+		return IsDoorType(Type) || Type == EVectraPieceType::WindowBars;
+	}
+
+	/** The wall piece an insert goes into: Doorway for a door, Wall Frame for double/garage doors, Window for bars */
+	inline EVectraPieceType GetInsertFrame(EVectraPieceType Type)
+	{
+		switch (Type)
+		{
+		case EVectraPieceType::Door:       return EVectraPieceType::Doorway;
+		case EVectraPieceType::DoubleDoor:
+		case EVectraPieceType::GarageDoor: return EVectraPieceType::WallFrame;
+		case EVectraPieceType::WindowBars: return EVectraPieceType::Window;
+		default:                           return EVectraPieceType::Count;
+		}
+	}
+
+	/** Pieces placed on cell edges (walls, doors, window bars) */
 	inline bool IsEdgePiece(EVectraPieceType Type)
 	{
-		return IsWallSlot(Type) || Type == EVectraPieceType::Door;
+		return IsWallSlot(Type) || IsInsert(Type);
 	}
 
 	/** Pieces that take up a cell's floor slot */
@@ -140,8 +169,21 @@ namespace VectraBuild
 	/** Hours a piece at full health lasts once upkeep stops (Rust: twig 1h ... armored 12h) */
 	VECTRA_API float GetDecayHours(EVectraBuildGrade Grade);
 
-	/** Doors and tool cupboards can't be upgraded */
+	/** Tool cupboards can't be upgraded. Doors and window bars can (wood -> sheet metal -> armored) */
 	VECTRA_API bool CanUpgrade(EVectraPieceType Type);
+
+	/** Grade a new piece starts at: twig for walls, wood for a door, sheet metal for double/garage doors and bars */
+	VECTRA_API EVectraBuildGrade GetStartGrade(EVectraPieceType Type);
+
+	/** Next upgrade (doors skip stone). Count = none left */
+	VECTRA_API EVectraBuildGrade GetNextGrade(EVectraPieceType Type, EVectraBuildGrade Grade);
+
+	/** What the hammer prompt calls an upgrade ("Stone", or "Ironclad Bulwark Door" for an armored door) */
+	VECTRA_API FString GetUpgradeLabel(EVectraPieceType Type, EVectraBuildGrade Grade);
+
+	/** Damage look: 0 Intact, 1 Fractured (under 75%), 2 Critical (under 35%) */
+	VECTRA_API uint8 GetDamageState(float Health, float MaxHealth);
+	VECTRA_API const TCHAR* GetDamageStateName(uint8 State);
 
 	/** Grey-box colour per grade */
 	VECTRA_API FLinearColor GetGradeColor(EVectraBuildGrade Grade);

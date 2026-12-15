@@ -6,6 +6,7 @@
 #include "Crafting/VectraStorageBox.h"
 #include "Crafting/VectraSleepingBag.h"
 #include "Inventory/VectraItemTypes.h"
+#include "Combat/VectraRaidTypes.h"
 
 namespace VectraCrafting
 {
@@ -84,7 +85,15 @@ namespace VectraCrafting
 			R(TEXT("Weapons"), TEXT("grenade_launcher"),1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("metal_pipe"), 4}, {TEXT("spring_coil"), 2}, {TEXT("servo_motor"), 1} }, 750),
 			// Ember LMG and Obsidian Helm are loot only (volcano vaults and the cargo airship)
 		};
-		return Recipes;
+
+		// the raid and base defense set lives in its own file (Combat/VectraRaidTypes.cpp)
+		static const TArray<FVectraRecipe> AllRecipes = []()
+		{
+			TArray<FVectraRecipe> Out = Recipes;
+			VectraRaid::AppendRecipes(Out);
+			return Out;
+		}();
+		return AllRecipes;
 	}
 
 	const FVectraDeployableInfo* GetDeployable(FName Item)
@@ -110,6 +119,7 @@ namespace VectraCrafting
 			Add(TEXT("small_box"),    AVectraStorageBox::StaticClass(),   FVector(32.f, 22.f, 18.f),   FVector(0.f, 0.f, 20.f), 0);
 			Add(TEXT("large_box"),    AVectraStorageBox::StaticClass(),   FVector(55.f, 32.f, 30.f),   FVector(0.f, 0.f, 32.f), 1);
 			Add(TEXT("sleeping_bag"), AVectraSleepingBag::StaticClass(),  FVector(40.f, 100.f, 10.f),  FVector(0.f, 0.f, 12.f), 0);
+			VectraRaid::AppendDeployables(Infos);
 		}
 
 		for (const FVectraDeployableInfo& Info : Infos)
