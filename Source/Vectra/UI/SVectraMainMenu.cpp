@@ -108,7 +108,7 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 
 	LoadVideoSettings();
 
-	TWeakPtr<SVectraMainMenu> WeakThis = SharedThis(this);
+	TWeakPtr<SVectraMainMenu> WeakMenu = SharedThis(this);
 
 	ChildSlot
 	[
@@ -154,9 +154,9 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Font(Font("Bold", 14))
 						.ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.3f))
-						.Text_Lambda([WeakThis]()
+						.Text_Lambda([WeakMenu]()
 						{
-							TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+							TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 							if (!Self.IsValid() || !Self->Profile.IsValid())
 							{
 								return FText::GetEmpty();
@@ -169,9 +169,9 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Font(Font("Regular", 11))
 						.ColorAndOpacity(Dim)
-						.Text_Lambda([WeakThis]()
+						.Text_Lambda([WeakMenu]()
 						{
-							TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+							TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 							return (Self.IsValid() && Self->Profile.IsValid()) ? FText::FromString(Self->Profile->GetPlayerName()) : FText::GetEmpty();
 						})
 					]
@@ -261,7 +261,7 @@ TSharedRef<SWidget> SVectraMainMenu::MakeHomePage()
 {
 	using namespace VectraMenu;
 
-	TWeakPtr<SVectraMainMenu> WeakThis = SharedThis(this);
+	TWeakPtr<SVectraMainMenu> WeakMenu = SharedThis(this);
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 12.f))
@@ -274,14 +274,14 @@ TSharedRef<SWidget> SVectraMainMenu::MakeHomePage()
 			.Font(Font("Bold", 12))
 			.ColorAndOpacity(Warn)
 			.AutoWrapText(true)
-			.Visibility_Lambda([WeakThis]()
+			.Visibility_Lambda([WeakMenu]()
 			{
-				TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 				return (Self.IsValid() && !Self->ErrorMessage.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
 			})
-			.Text_Lambda([WeakThis]()
+			.Text_Lambda([WeakMenu]()
 			{
-				TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 				return Self.IsValid() ? FText::FromString(Self->ErrorMessage) : FText::GetEmpty();
 			})
 		]
@@ -299,9 +299,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 {
 	using namespace VectraMenu;
 
-	TWeakPtr<SVectraMainMenu> WeakThis = SharedThis(this);
+	TWeakPtr<SVectraMainMenu> WeakMenu = SharedThis(this);
 
-	auto TabButton = [this, WeakThis](const FString& Label, int32 Tab)
+	auto TabButton = [this, WeakMenu](const FString& Label, int32 Tab)
 	{
 		return SNew(SButton)
 			.ContentPadding(FMargin(12.f, 6.f))
@@ -309,9 +309,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 			[
 				SNew(STextBlock)
 				.Font(Font("Bold", 12))
-				.ColorAndOpacity_Lambda([WeakThis, Tab]()
+				.ColorAndOpacity_Lambda([WeakMenu, Tab]()
 				{
-					TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+					TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 					return FSlateColor((Self.IsValid() && Self->BrowserTab == Tab) ? FLinearColor(1.f, 0.85f, 0.3f) : FLinearColor::White);
 				})
 				.Text(FText::FromString(Label))
@@ -342,9 +342,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 			SNew(STextBlock)
 			.Font(Font("Regular", 11))
 			.ColorAndOpacity(Dim)
-			.Text_Lambda([WeakThis]()
+			.Text_Lambda([WeakMenu]()
 			{
-				TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 				return (Self.IsValid() && Self->Browser.IsValid()) ? FText::FromString(Self->Browser->GetStatus()) : FText::GetEmpty();
 			})
 		]
@@ -566,7 +566,7 @@ TSharedRef<SWidget> SVectraMainMenu::MakeShopPage()
 {
 	using namespace VectraMenu;
 
-	TWeakPtr<SVectraMainMenu> WeakThis = SharedThis(this);
+	TWeakPtr<SVectraMainMenu> WeakMenu = SharedThis(this);
 
 	TSharedRef<SHorizontalBox> HeroTabs = SNew(SHorizontalBox);
 	for (uint8 Hero = VectraHeroes::Vex; Hero < VectraHeroes::Count; ++Hero)
@@ -580,9 +580,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeShopPage()
 			[
 				SNew(STextBlock)
 				.Font(Font("Bold", 13))
-				.ColorAndOpacity_Lambda([WeakThis, Hero, Color = Info.Color]()
+				.ColorAndOpacity_Lambda([WeakMenu, Hero, Color = Info.Color]()
 				{
-					TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+					TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 					return FSlateColor((Self.IsValid() && Self->ShopHero == Hero) ? Color : FLinearColor::White);
 				})
 				.Text(FText::FromString(FString(Info.Name).ToUpper()))
@@ -600,9 +600,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeShopPage()
 			SNew(STextBlock)
 			.Font(Font("Regular", 11))
 			.ColorAndOpacity(Dim)
-			.Text_Lambda([WeakThis]()
+			.Text_Lambda([WeakMenu]()
 			{
-				TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 				if (!Self.IsValid() || !Self->Profile.IsValid())
 				{
 					return FText::GetEmpty();
@@ -621,9 +621,9 @@ TSharedRef<SWidget> SVectraMainMenu::MakeShopPage()
 			SNew(STextBlock)
 			.Font(Font("Bold", 12))
 			.ColorAndOpacity(Warn)
-			.Text_Lambda([WeakThis]()
+			.Text_Lambda([WeakMenu]()
 			{
-				TSharedPtr<SVectraMainMenu> Self = WeakThis.Pin();
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
 				return Self.IsValid() ? FText::FromString(Self->ShopMessage) : FText::GetEmpty();
 			})
 		]

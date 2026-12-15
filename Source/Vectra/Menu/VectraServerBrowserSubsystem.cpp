@@ -7,6 +7,7 @@
 #include "OnlineSubsystem.h"
 #include "OnlineSubsystemUtils.h"
 #include "OnlineSessionSettings.h"
+#include "Online/OnlineSessionNames.h"
 #include "Misc/PackageName.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -192,7 +193,10 @@ void UVectraServerBrowserSubsystem::OnFindComplete(bool bSuccess)
 				Entry.Players = Settings.NumPublicConnections - Result.Session.NumOpenPublicConnections;
 			}
 			Settings.Get(KeyWipe, Entry.WipeNumber);
-			Settings.Get(KeyWipeEnd, Entry.WipeEndUnix);
+			// session settings only take uint64, not int64
+			uint64 WipeEnd = 0;
+			Settings.Get(KeyWipeEnd, WipeEnd);
+			Entry.WipeEndUnix = static_cast<int64>(WipeEnd);
 			Entry.PingMs = Result.PingInMs;
 			Entry.bLan = Settings.bIsLANMatch;
 			Servers.Add(Entry);
@@ -404,7 +408,7 @@ void UVectraServerBrowserSubsystem::FillServerSettings(FOnlineSessionSettings& S
 	if (const AVectraWorldState* WorldState = AVectraWorldState::Get(World))
 	{
 		Settings.Set(KeyWipe, WorldState->WipeNumber, EOnlineDataAdvertisementType::ViaOnlineService);
-		Settings.Set(KeyWipeEnd, WorldState->WipeEndUnix, EOnlineDataAdvertisementType::ViaOnlineService);
+		Settings.Set(KeyWipeEnd, static_cast<uint64>(FMath::Max<int64>(0, WorldState->WipeEndUnix)), EOnlineDataAdvertisementType::ViaOnlineService);
 	}
 }
 
