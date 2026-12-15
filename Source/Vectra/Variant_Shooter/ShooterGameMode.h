@@ -9,6 +9,15 @@
 class UShooterUI;
 class AVectraLootContainer;
 class AVectraPOIMarker;
+class APlayerController;
+
+/** A joining player's Steam party, read from their login options */
+struct FVectraPendingParty
+{
+	TWeakObjectPtr<APlayerController> Player;
+	FString PartyId;
+	bool bLeader = false;
+};
 
 /**
  *  Simple GameMode for a first person shooter game
@@ -88,12 +97,28 @@ protected:
 
 	FTimerHandle InitialLootTimer;
 
+	// ---------- Vectra: Steam parties become teams ----------
+
+	/** Party id (and leader flag) from each joining player's login options, until PostLogin uses it */
+	TArray<FVectraPendingParty> PendingParties;
+
+	/** Hands pending parties to the world state (it may not exist yet while a listen server loads) */
+	void ProcessPendingParties();
+
+	FTimerHandle PartyTimer;
+
 protected:
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 
 public:
+
+	/** Reads ?Party=<id> (?PartyLead=1) that the menu adds when a Steam party joins */
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
+
+	/** Puts the new player on their party's team */
+	virtual void PostLogin(APlayerController* NewPlayer) override;
 
 	/** A player who logged off alive wakes up in their sleeping body instead of spawning a new one */
 	virtual void RestartPlayer(AController* NewPlayer) override;

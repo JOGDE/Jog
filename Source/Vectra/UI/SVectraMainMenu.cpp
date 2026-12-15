@@ -3,6 +3,7 @@
 #include "UI/SVectraMainMenu.h"
 #include "Menu/VectraServerBrowserSubsystem.h"
 #include "Menu/VectraProfileSubsystem.h"
+#include "Menu/VectraPartySubsystem.h"
 #include "Cosmetics/VectraSkinTypes.h"
 #include "Combat/VectraHeroTypes.h"
 #include "GameFramework/PlayerController.h"
@@ -117,6 +118,7 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 	OwningPlayer = InArgs._OwningPlayer;
 	Browser = UVectraServerBrowserSubsystem::Get(OwningPlayer.Get());
 	Profile = UVectraProfileSubsystem::Get(OwningPlayer.Get());
+	Party = UVectraPartySubsystem::Get(OwningPlayer.Get());
 
 	if (Browser.IsValid())
 	{
@@ -126,6 +128,10 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 	if (Profile.IsValid())
 	{
 		ProfileHandle = Profile->OnProfileChanged.AddSP(this, &SVectraMainMenu::RebuildShop);
+	}
+	if (Party.IsValid())
+	{
+		PartyHandle = Party->OnPartyChanged.AddSP(this, &SVectraMainMenu::RebuildParty);
 	}
 
 	LoadVideoSettings();
@@ -157,6 +163,10 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
 					[
+						MakeNavButton(TEXT("PARTY"), [this]() { ShowPage(PartyPage); if (Party.IsValid()) { Party->RefreshFriends(); } RebuildParty(); })
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
+					[
 						MakeNavButton(TEXT("SKIN SHOP"), [this]() { ShowPage(Shop); RebuildShop(); })
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
@@ -170,6 +180,32 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
 						SNew(SSpacer)
+					]
+					// party at a glance (and a nudge when someone invited us)
+					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+					[
+						SNew(STextBlock)
+						.Font(Font("Bold", 12))
+						.ColorAndOpacity(Good)
+						.AutoWrapText(true)
+						.Text_Lambda([WeakMenu]()
+						{
+							TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
+							if (!Self.IsValid() || !Self->Party.IsValid())
+							{
+								return FText::GetEmpty();
+							}
+							const UVectraPartySubsystem* P = Self->Party.Get();
+							if (P->GetInvites().Num() > 0)
+							{
+								return FText::FromString(FString::Printf(TEXT("%s invited you to a party (PARTY)"), *P->GetInvites().Last().FromName));
+							}
+							if (P->IsInParty())
+							{
+								return FText::FromString(FString::Printf(TEXT("In a party of %d%s"), P->GetMemberNames().Num(), P->IsLeader() ? TEXT(" (leader)") : TEXT("")));
+							}
+							return FText::GetEmpty();
+						})
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
@@ -213,6 +249,7 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 					+ SWidgetSwitcher::Slot()[ MakeServersPage() ]
 					+ SWidgetSwitcher::Slot()[ MakeShopPage() ]
 					+ SWidgetSwitcher::Slot()[ MakeSettingsPage() ]
+					+ SWidgetSwitcher::Slot()[ MakePartyPage() ]
 				]
 			]
 		]
@@ -230,6 +267,10 @@ SVectraMainMenu::~SVectraMainMenu()
 	if (Profile.IsValid())
 	{
 		Profile->OnProfileChanged.Remove(ProfileHandle);
+	}
+	if (Party.IsValid())
+	{
+		Party->OnPartyChanged.Remove(PartyHandle);
 	}
 }
 
@@ -940,4 +981,178 @@ TSharedRef<SWidget> SVectraMainMenu::MakeSettingsPage()
 				Button(TEXT("APPLY"), [this]() { ApplyVideoSettings(); })
 			]
 		];
+}
+
+// =====================================================================================
+//  Party (Steam friends)
+// =====================================================================================
+
+TSharedRef<SWidget> SVectraMainMenu::MakePartyPage()
+{
+	using namespace VectraMenu;
+
+	TWeakPtr<SVectraMainMenu> WeakMenu = SharedThis(this);
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				Text(TEXT("PARTY"), 18, "Bold")
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)
+			[
+				Button(TEXT("REFRESH FRIENDS"), [this]() { if (Party.IsValid()) { Party->RefreshFriends(); } })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 4.f))
+		[
+			Text(TEXT("Invite Steam friends (up to 6). When the party leader joins a server, everyone follows, and you start on the same team."), 11, "Regular", Dim)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(2.f, 0.f, 0.f, 8.f))
+		[
+			SNew(STextBlock)
+			.Font(Font("Bold", 12))
+			.ColorAndOpacity(Warn)
+			.AutoWrapText(true)
+			.Text_Lambda([WeakMenu]()
+			{
+				TSharedPtr<SVectraMainMenu> Self = WeakMenu.Pin();
+				return (Self.IsValid() && Self->Party.IsValid()) ? FText::FromString(Self->Party->GetStatus()) : FText::GetEmpty();
+			})
+		]
+		+ SVerticalBox::Slot().FillHeight(1.f)
+		[
+			SNew(SScrollBox)
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(PartyList, SVerticalBox)
+			]
+		];
+}
+
+void SVectraMainMenu::RebuildParty()
+{
+	using namespace VectraMenu;
+
+	if (!PartyList.IsValid())
+	{
+		return;
+	}
+	PartyList->ClearChildren();
+
+	UVectraPartySubsystem* P = Party.Get();
+	if (!P)
+	{
+		return;
+	}
+
+	auto Heading = [this](const FString& Label)
+	{
+		PartyList->AddSlot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 4.f))[ Text(Label, 13, "Bold") ];
+	};
+
+	auto RowWith = [](TSharedRef<SWidget> Left, TSharedRef<SWidget> Right)
+	{
+		return SNew(SBorder)
+			.BorderImage(WhiteBrush())
+			.BorderBackgroundColor(Row)
+			.Padding(FMargin(8.f, 4.f))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[ Left ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ Right ]
+			];
+	};
+
+	if (!P->IsAvailable())
+	{
+		PartyList->AddSlot().AutoHeight().Padding(8.f)
+		[
+			Text(TEXT("Friends and parties need Steam: run the game through Steam (they're off in the editor).\nTo test teams without Steam, start two standalone games with -Party=test and join the same server."), 12, "Regular", Dim)
+		];
+		return;
+	}
+
+	// ---------- invites to us ----------
+	if (P->GetInvites().Num() > 0)
+	{
+		Heading(TEXT("INVITES"));
+		for (int32 i = 0; i < P->GetInvites().Num(); ++i)
+		{
+			const int32 Index = i;
+			PartyList->AddSlot().AutoHeight().Padding(FMargin(0.f, 1.f))
+			[
+				RowWith(Text(FString::Printf(TEXT("%s invited you to their party"), *P->GetInvites()[i].FromName), 12, "Bold"),
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ Button(TEXT("ACCEPT"), [this, Index]() { if (Party.IsValid()) { Party->AcceptInvite(Index); } }) ]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ Button(TEXT("DECLINE"), [this, Index]() { if (Party.IsValid()) { Party->DeclineInvite(Index); } }) ])
+			];
+		}
+	}
+
+	// ---------- our party ----------
+	Heading(TEXT("YOUR PARTY"));
+	if (P->IsInParty())
+	{
+		for (const FString& Name : P->GetMemberNames())
+		{
+			PartyList->AddSlot().AutoHeight().Padding(FMargin(0.f, 1.f))
+			[
+				RowWith(Text(Name, 12), SNew(SSpacer))
+			];
+		}
+		PartyList->AddSlot().AutoHeight().Padding(FMargin(0.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("LEAVE PARTY"), [this]() { if (Party.IsValid()) { Party->LeaveParty(); } }) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(FMargin(10.f, 0.f, 0.f, 0.f))
+			[
+				Text(P->IsLeader() ? TEXT("You lead: join or host a server and the party comes with you.") : TEXT("The leader picks the server: you'll follow them in."), 11, "Regular", Dim)
+			]
+		];
+	}
+	else
+	{
+		PartyList->AddSlot().AutoHeight().Padding(8.f)
+		[
+			Text(TEXT("You're not in a party. Invite a friend below to start one."), 12, "Regular", Dim)
+		];
+	}
+
+	// ---------- friends ----------
+	Heading(TEXT("STEAM FRIENDS"));
+	if (P->GetFriends().Num() == 0)
+	{
+		PartyList->AddSlot().AutoHeight().Padding(8.f)[ Text(TEXT("No friends loaded yet (REFRESH FRIENDS)."), 12, "Regular", Dim) ];
+		return;
+	}
+
+	const bool bPartyFull = P->IsInParty() && P->GetMemberNames().Num() >= UVectraPartySubsystem::MaxPartySize;
+	for (const FVectraFriend& Friend : P->GetFriends())
+	{
+		const FString State = Friend.bInParty ? TEXT("in your party") : Friend.bInGame ? TEXT("playing Vectra") : Friend.bOnline ? TEXT("online") : TEXT("offline");
+		const FLinearColor StateColor = Friend.bInGame ? Good : Dim;
+		const FUniqueNetIdPtr Id = Friend.Id;
+		const bool bCanInvite = Friend.bOnline && !Friend.bInParty && !bPartyFull;
+
+		PartyList->AddSlot().AutoHeight().Padding(FMargin(0.f, 1.f))
+		[
+			RowWith(
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Text(Friend.Name, 12, "Bold") ]
+				+ SVerticalBox::Slot().AutoHeight()[ Text(State, 10, "Regular", StateColor) ],
+				SNew(SBox).WidthOverride(90.f)
+				[
+					SNew(SButton)
+					.IsEnabled(bCanInvite)
+					.HAlign(HAlign_Center)
+					.OnClicked_Lambda([this, Id]() { if (Party.IsValid()) { Party->InviteFriend(Id); } return FReply::Handled(); })
+					[
+						SNew(STextBlock).Font(Font("Bold", 12)).Text(FText::FromString(TEXT("INVITE")))
+					]
+				])
+		];
+	}
 }

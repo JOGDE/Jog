@@ -2,9 +2,11 @@
 
 #include "Menu/VectraServerBrowserSubsystem.h"
 #include "Menu/VectraProfileSubsystem.h"
+#include "Menu/VectraPartySubsystem.h"
 #include "World/VectraWorldState.h"
 #include "Vectra.h"
 #include "OnlineSubsystem.h"
+#include "OnlineSubsystemNames.h"
 #include "OnlineSubsystemUtils.h"
 #include "OnlineSessionSettings.h"
 #include "Online/OnlineSessionNames.h"
@@ -83,6 +85,16 @@ IOnlineSessionPtr UVectraServerBrowserSubsystem::GetSessions() const
 	return Online::GetSessionInterface(GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr);
 }
 
+bool UVectraServerBrowserSubsystem::UsesOnlineBackend() const
+{
+	if (bLanOnly)
+	{
+		return false;
+	}
+	const IOnlineSubsystem* OSS = Online::GetSubsystem(GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr);
+	return OSS && OSS->GetSubsystemName() != NULL_SUBSYSTEM;
+}
+
 FString UVectraServerBrowserSubsystem::GetLoginOptions() const
 {
 	FString Options;
@@ -98,6 +110,12 @@ FString UVectraServerBrowserSubsystem::GetLoginOptions() const
 		{
 			Options = FString::Printf(TEXT("?Name=%s"), *Name.Left(20));
 		}
+	}
+
+	// the server puts a party on one team
+	if (const UVectraPartySubsystem* Party = GetGameInstance()->GetSubsystem<UVectraPartySubsystem>())
+	{
+		Options += Party->GetLoginOptions();
 	}
 	return Options;
 }
@@ -127,10 +145,10 @@ void UVectraServerBrowserSubsystem::FindServers(bool bLan)
 		return;
 	}
 
-	if (!bLan && bLanOnly)
+	if (!bLan && !UsesOnlineBackend())
 	{
 		bLan = true;
-		Status = TEXT("Searching for servers... (only your local network until the online backend is set up)");
+		Status = TEXT("Searching your local network... (Steam isn't running: editor, -nosteam or Steam closed)");
 	}
 	else
 	{
@@ -301,6 +319,15 @@ void UVectraServerBrowserSubsystem::DirectConnect(const FString& InAddress, cons
 		Profile->AddPlayedServer(Address, Name);
 	}
 
+	CurrentServerAddress = Address;
+	CurrentServerName = Name;
+
+	// party leader: the party follows us there
+	if (UVectraPartySubsystem* Party = GetGameInstance()->GetSubsystem<UVectraPartySubsystem>())
+	{
+		Party->NotifyJoiningServer(Address, Name);
+	}
+
 	State = EVectraBrowserState::Joining;
 	Status = FString::Printf(TEXT("Connecting to %s..."), *Address);
 	OnServersUpdated.Broadcast();
@@ -319,7 +346,7 @@ void UVectraServerBrowserSubsystem::HostGame(const FString& Name, int32 MaxPlaye
 
 	PendingHostName = Name.TrimStartAndEnd().IsEmpty() ? FString::Printf(TEXT("%s's game"), *GetGameInstance()->GetSubsystem<UVectraProfileSubsystem>()->GetPlayerName()) : Name.TrimStartAndEnd();
 	PendingHostMaxPlayers = FMath::Clamp(MaxPlayers, 1, 300);
-	bPendingHostLan = bLan || bLanOnly;
+	bPendingHostLan = bLan || !UsesOnlineBackend();
 
 	State = EVectraBrowserState::Hosting;
 	Status = TEXT("Starting your server...");
@@ -338,6 +365,14 @@ void UVectraServerBrowserSubsystem::LeaveSession()
 {
 	State = EVectraBrowserState::Idle;
 	Status.Reset();
+	CurrentServerAddress.Reset();
+	CurrentServerName.Reset();
+
+	// party leader back in the menu: the party waits (nobody gets pulled out of their game)
+	if (UVectraPartySubsystem* Party = GetGameInstance()->GetSubsystem<UVectraPartySubsystem>())
+	{
+		Party->NotifyInMenu();
+	}
 	AdvertisedWorld.Reset();
 	GetGameInstance()->GetTimerManager().ClearTimer(RefreshTimer);
 	DestroySessionThen(nullptr);
@@ -397,7 +432,7 @@ void UVectraServerBrowserSubsystem::FillServerSettings(FOnlineSessionSettings& S
 
 	Settings.NumPublicConnections = FMath::Max(1, MaxPlayers);
 	Settings.NumPrivateConnections = 0;
-	Settings.bIsLANMatch = bDedicated ? bLanOnly : bPendingHostLan;
+	Settings.bIsLANMatch = bDedicated ? !UsesOnlineBackend() : (bPendingHostLan || !UsesOnlineBackend());
 	Settings.bIsDedicated = bDedicated;
 	Settings.bShouldAdvertise = true;
 	Settings.bAllowJoinInProgress = true;
@@ -440,6 +475,17 @@ void UVectraServerBrowserSubsystem::AdvertiseServer(UWorld* World)
 	AdvertisedWorld = World;
 	State = EVectraBrowserState::Idle;
 	Status.Reset();
+
+	// a player hosting: the party follows them to it
+	if (World->GetNetMode() == NM_ListenServer)
+	{
+		if (UVectraPartySubsystem* Party = GetGameInstance()->GetSubsystem<UVectraPartySubsystem>())
+		{
+			CurrentServerAddress = Party->GetHostAddress();
+			CurrentServerName = PendingHostName.IsEmpty() ? ServerName : PendingHostName;
+			Party->NotifyHosting(CurrentServerName);
+		}
+	}
 
 	FOnlineSessionSettings Settings;
 	FillServerSettings(Settings, World);
@@ -497,6 +543,7 @@ void UVectraServerBrowserSubsystem::RefreshListing()
 void UVectraServerBrowserSubsystem::HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& Error)
 {
 	LastError = FString::Printf(TEXT("Disconnected: %s"), Error.IsEmpty() ? ENetworkFailure::ToString(FailureType) : *Error);
+	CurrentServerAddress.Reset();
 	State = EVectraBrowserState::Idle;
 	Status.Reset();
 }
@@ -504,6 +551,7 @@ void UVectraServerBrowserSubsystem::HandleNetworkFailure(UWorld* World, UNetDriv
 void UVectraServerBrowserSubsystem::HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& Error)
 {
 	LastError = FString::Printf(TEXT("Couldn't connect: %s"), Error.IsEmpty() ? ETravelFailure::ToString(FailureType) : *Error);
+	CurrentServerAddress.Reset();
 	State = EVectraBrowserState::Idle;
 	Status.Reset();
 }

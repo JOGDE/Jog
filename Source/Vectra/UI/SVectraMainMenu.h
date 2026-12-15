@@ -9,6 +9,7 @@
 class APlayerController;
 class UVectraServerBrowserSubsystem;
 class UVectraProfileSubsystem;
+class UVectraPartySubsystem;
 class SVerticalBox;
 class SWidgetSwitcher;
 class SEditableTextBox;
@@ -19,7 +20,7 @@ struct FSlateBrush;
  *  Everything it does goes through UVectraServerBrowserSubsystem and UVectraProfileSubsystem,
  *  so a restyle (or a UMG rebuild) doesn't need to touch the logic.
  *
- *  Pages: 0 home, 1 servers, 2 skin shop, 3 settings
+ *  Pages: 0 home, 1 servers, 2 skin shop, 3 settings, 4 party (Steam friends)
  */
 class SVectraMainMenu : public SCompoundWidget
 {
@@ -37,13 +38,17 @@ public:
 
 private:
 
-	enum EPage : int32 { Home = 0, Servers, Shop, Settings };
+	enum EPage : int32 { Home = 0, Servers, Shop, Settings, PartyPage };
 
 	TSharedRef<SWidget> MakeNavButton(const FString& Label, TFunction<void()> OnClick);
 	TSharedRef<SWidget> MakeHomePage();
 	TSharedRef<SWidget> MakeServersPage();
 	TSharedRef<SWidget> MakeShopPage();
 	TSharedRef<SWidget> MakeSettingsPage();
+	TSharedRef<SWidget> MakePartyPage();
+
+	/** Party page: invites, members, friends */
+	void RebuildParty();
 
 	void ShowPage(int32 Page);
 
@@ -66,10 +71,12 @@ private:
 	TWeakObjectPtr<APlayerController> OwningPlayer;
 	TWeakObjectPtr<UVectraServerBrowserSubsystem> Browser;
 	TWeakObjectPtr<UVectraProfileSubsystem> Profile;
+	TWeakObjectPtr<UVectraPartySubsystem> Party;
 
 	TSharedPtr<SWidgetSwitcher> Switcher;
 	TSharedPtr<SVerticalBox> ServerList;
 	TSharedPtr<SVerticalBox> ShopList;
+	TSharedPtr<SVerticalBox> PartyList;
 	TSharedPtr<SEditableTextBox> AddressBox;
 	TSharedPtr<SEditableTextBox> HostNameBox;
 	TSharedPtr<SEditableTextBox> PlayerNameBox;
@@ -100,4 +107,5 @@ private:
 
 	FDelegateHandle ServersHandle;
 	FDelegateHandle ProfileHandle;
+	FDelegateHandle PartyHandle;
 };
