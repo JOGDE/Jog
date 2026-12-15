@@ -148,7 +148,7 @@ void AVectraThrownCharge::OnBounced(const FHitResult& Hit, const FVector& Impact
 		return;
 	}
 
-	const AActor* HitActor = Hit.GetActor();
+	AActor* HitActor = Hit.GetActor();
 	if (HitActor && (HitActor->IsA<AVectraBuildingPiece>() || HitActor->IsA<APawn>() || Cast<IVectraDeployable>(HitActor)))
 	{
 		bStopped = true;
