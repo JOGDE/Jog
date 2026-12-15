@@ -2,6 +2,8 @@
 
 #include "Crafting/VectraWorkbench.h"
 #include "Crafting/VectraPropKit.h"
+#include "ShooterCharacter.h"
+#include "Crafting/VectraCraftingTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -62,7 +64,15 @@ void AVectraWorkbench::InitDeployed(int32 Variant, const FString& PlacerId)
 
 FText AVectraWorkbench::GetInteractPrompt() const
 {
-	return FText::FromString(FString::Printf(TEXT("Workbench Level %d  (%d HP)  -  open your inventory (Tab) nearby to craft"), Level, FMath::CeilToInt(Health)));
+	return FText::FromString(FString::Printf(TEXT("[E] %s tech tree  (%d HP)  -  Tab nearby to craft"), *VectraCrafting::GetBenchName(Level), FMath::CeilToInt(Health)));
+}
+
+void AVectraWorkbench::OnInteract(AShooterCharacter* User)
+{
+	if (User)
+	{
+		User->ClientOpenTechTree(Level);
+	}
 }
 
 void AVectraWorkbench::BeginPlay()

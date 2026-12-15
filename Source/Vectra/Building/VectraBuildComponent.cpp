@@ -604,6 +604,13 @@ bool UVectraBuildComponent::ValidateDeployable(const FVectraDeployableInfo& Info
 		return false;
 	}
 
+	FString POIName;
+	if (UVectraBuildingSubsystem::IsInPOIBuildZone(World, Location, &POIName))
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("Can't place here: %s is a no-build zone"), *POIName));
+		return false;
+	}
+
 	if (const UVectraBuildingSubsystem* Buildings = World->GetSubsystem<UVectraBuildingSubsystem>())
 	{
 		if (Buildings->IsBuildingBlocked(Location, UVectraBuildingSubsystem::GetPlayerId(Character)))

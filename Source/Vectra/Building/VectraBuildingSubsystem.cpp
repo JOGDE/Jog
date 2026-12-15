@@ -137,6 +137,28 @@ AVectraBuildingPiece* UVectraBuildingSubsystem::FindNearestPiece(const FVector& 
 	return Best;
 }
 
+bool UVectraBuildingSubsystem::IsInPOIBuildZone(const UWorld* World, const FVector& Location, FString* OutPOIName)
+{
+	if (!World)
+	{
+		return false;
+	}
+
+	for (TActorIterator<AVectraPOIMarker> It(World); It; ++It)
+	{
+		const float Keep = It->GetRadiusCm() + POIBuildMargin;
+		if (FVector::DistSquared2D(It->GetActorLocation(), Location) < FMath::Square(Keep))
+		{
+			if (OutPOIName)
+			{
+				*OutPOIName = It->POIName;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
 FString UVectraBuildingSubsystem::GetPlayerId(const APawn* Pawn)
 {
 	// a logged-off player's sleeping body has no PlayerState, but it's still theirs
@@ -422,14 +444,12 @@ bool UVectraBuildingSubsystem::ValidatePlacement(FVectraBuildPlacement& P, const
 		return Fail(TEXT("Too far away"));
 	}
 
-	// ---------- monuments ----------
-	for (TActorIterator<AVectraPOIMarker> It(World); It; ++It)
+	// ---------- outposts: no building inside their zone ----------
+	FString POIName;
+	if (IsInPOIBuildZone(World, Pivot, &POIName))
 	{
-		const float Keep = It->GetRadiusCm() + 2000.f;
-		if (FVector::DistSquared2D(It->GetActorLocation(), Pivot) < FMath::Square(Keep))
-		{
-			return Fail(TEXT("Can't build near a monument"));
-		}
+		OutError = FText::FromString(FString::Printf(TEXT("Can't build here: %s is a no-build zone (build outside the red ring on the map)"), *POIName));
+		return false;
 	}
 
 	// ---------- someone else's tool cupboard ----------

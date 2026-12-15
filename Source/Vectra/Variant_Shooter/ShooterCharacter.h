@@ -149,6 +149,9 @@ protected:
 	bool bInventoryOpen = false;
 	bool bHeroSelectOpen = false;
 	bool bMapOpen = false;
+
+	/** Workbench tech tree window: the level shown (0 = closed). Local only */
+	int32 TechTreeLevel = 0;
 	bool bPauseMenuOpen = false;
 	TWeakObjectPtr<AActor> LockPanelTarget;
 	bool bLockPanelSetMode = false;
@@ -580,6 +583,13 @@ public:
 	// ---------- Vectra: map and team pings ----------
 
 	bool IsMapOpen() const { return bMapOpen; }
+
+	/** Server -> owner: E on a workbench opens its tech tree */
+	UFUNCTION(Client, Reliable)
+	void ClientOpenTechTree(int32 BenchLevel);
+
+	int32 GetTechTreeLevel() const { return TechTreeLevel; }
+	void CloseTechTree();
 	void SetMapOpen(bool bOpen);
 
 	/** Pings your team (or just you, solo) has on the map. Server-set, owner only */

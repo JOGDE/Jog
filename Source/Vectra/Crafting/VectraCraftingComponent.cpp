@@ -61,6 +61,14 @@ FText UVectraCraftingComponent::GetBlockReason(int32 RecipeIndex) const
 	const FVectraRecipe& Recipe = Recipes[RecipeIndex];
 	if (!IsKnown(RecipeIndex))
 	{
+		// tech tree: the blueprint before this one in its branch comes first
+		const int32 Needed = VectraCrafting::GetPrerequisite(RecipeIndex);
+		if (Needed != INDEX_NONE && !IsKnown(Needed))
+		{
+			return FText::FromString(FString::Printf(TEXT("Blueprint: learn %s first (%s tech tree)"),
+				*VectraItems::GetDisplayName(Recipes[Needed].Output).ToString(), *VectraCrafting::GetBenchName(VectraCrafting::GetTreeLevel(Recipe))));
+		}
+
 		const int32 Bench = FMath::Max(1, Recipe.Workbench);
 		if (GetNearbyWorkbenchLevel() < Bench)
 		{
@@ -129,6 +137,13 @@ void UVectraCraftingComponent::ServerLearn_Implementation(int32 RecipeIndex)
 	}
 
 	const FVectraRecipe& Recipe = Recipes[RecipeIndex];
+	const int32 Needed = VectraCrafting::GetPrerequisite(RecipeIndex);
+	if (Needed != INDEX_NONE && !IsKnown(Needed))
+	{
+		Character->ClientNotice(FString::Printf(TEXT("Learn %s first"), *VectraItems::GetDisplayName(Recipes[Needed].Output).ToString()));
+		return;
+	}
+
 	if (GetNearbyWorkbenchLevel() < FMath::Max(1, Recipe.Workbench) ||
 		Character->GetInventory()->CountItem(TEXT("scrap")) < Recipe.BlueprintScrap)
 	{

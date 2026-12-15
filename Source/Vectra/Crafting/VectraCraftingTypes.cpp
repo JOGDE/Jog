@@ -43,8 +43,9 @@ namespace VectraCrafting
 			R(TEXT("Deployables"), TEXT("large_box"), 1, 0,  8.f, { {TEXT("wood"), 250}, {TEXT("metal_fragments"), 50} }),
 			R(TEXT("Deployables"), TEXT("furnace"),   1, 0,  8.f, { {TEXT("stone"), 200}, {TEXT("wood"), 100}, {TEXT("cloth"), 25} }),
 			R(TEXT("Deployables"), TEXT("workbench1"),1, 0, 10.f, { {TEXT("wood"), 500}, {TEXT("metal_fragments"), 100}, {TEXT("scrap"), 50} }),
-			R(TEXT("Deployables"), TEXT("workbench2"),1, 1, 20.f, { {TEXT("metal_fragments"), 500}, {TEXT("hq_metal"), 20}, {TEXT("scrap"), 300} }),
-			R(TEXT("Deployables"), TEXT("workbench3"),1, 2, 30.f, { {TEXT("metal_fragments"), 1000}, {TEXT("hq_metal"), 100}, {TEXT("scrap"), 800} }),
+			// the higher benches also need rare parts from the outposts (Cog Sets, Circuit Boards, Servo Motors, Lava Glass)
+			R(TEXT("Deployables"), TEXT("workbench2"),1, 1, 20.f, { {TEXT("metal_fragments"), 500}, {TEXT("hq_metal"), 20}, {TEXT("scrap"), 300}, {TEXT("gears"), 2}, {TEXT("tech_trash"), 1} }),
+			R(TEXT("Deployables"), TEXT("workbench3"),1, 2, 30.f, { {TEXT("metal_fragments"), 1000}, {TEXT("hq_metal"), 100}, {TEXT("scrap"), 800}, {TEXT("servo_motor"), 2}, {TEXT("lava_glass"), 3} }),
 
 			R(TEXT("Locks"),  TEXT("key_lock"),       1, 0,  3.f, { {TEXT("wood"), 75} }),
 			R(TEXT("Locks"),  TEXT("code_lock"),      1, 0,  5.f, { {TEXT("metal_fragments"), 100} }),
@@ -133,5 +134,104 @@ namespace VectraCrafting
 			Out += FString::Printf(TEXT("%d %s"), C.Amount, *VectraItems::GetDisplayName(C.Item).ToString());
 		}
 		return Out;
+	}
+}
+
+namespace VectraCrafting
+{
+	FString GetBenchName(int32 Level)
+	{
+		switch (Level)
+		{
+		case 1:  return TEXT("Workbench");
+		case 2:  return TEXT("The Rig-Bench");
+		default: return FString::Printf(TEXT("Workbench Level %d"), Level);
+		}
+	}
+
+	int32 FindRecipeFor(FName Item)
+	{
+		const TArray<FVectraRecipe>& Recipes = GetRecipes();
+		for (int32 i = 0; i < Recipes.Num(); ++i)
+		{
+			if (Recipes[i].Output == Item)
+			{
+				return i;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	int32 GetTreeLevel(const FVectraRecipe& Recipe)
+	{
+		return FMath::Max(1, Recipe.Workbench);
+	}
+
+	namespace
+	{
+		struct FTechTreeCache
+		{
+			TArray<int32> Prerequisite;
+			TMap<int32, TArray<TPair<FString, TArray<int32>>>> Trees;
+		};
+
+		const FTechTreeCache& GetTechTreeCache()
+		{
+			static FTechTreeCache Cache;
+			static bool bBuilt = false;
+			if (bBuilt)
+			{
+				return Cache;
+			}
+			bBuilt = true;
+
+			const TArray<FVectraRecipe>& Recipes = GetRecipes();
+			Cache.Prerequisite.Init(INDEX_NONE, Recipes.Num());
+
+			// group blueprints by (bench level, category), keeping the first-seen category order
+			for (int32 i = 0; i < Recipes.Num(); ++i)
+			{
+				const FVectraRecipe& Recipe = Recipes[i];
+				if (Recipe.BlueprintScrap <= 0)
+				{
+					continue;
+				}
+
+				TArray<TPair<FString, TArray<int32>>>& Branches = Cache.Trees.FindOrAdd(GetTreeLevel(Recipe));
+				TPair<FString, TArray<int32>>* Branch = Branches.FindByPredicate([&Recipe](const TPair<FString, TArray<int32>>& B) { return B.Key == Recipe.Category; });
+				if (!Branch)
+				{
+					Branch = &Branches.Emplace_GetRef(Recipe.Category, TArray<int32>());
+				}
+				Branch->Value.Add(i);
+			}
+
+			// cheapest first inside a branch; each one needs the one before it
+			for (TPair<int32, TArray<TPair<FString, TArray<int32>>>>& Tree : Cache.Trees)
+			{
+				for (TPair<FString, TArray<int32>>& Branch : Tree.Value)
+				{
+					Branch.Value.StableSort([&Recipes](int32 A, int32 B) { return Recipes[A].BlueprintScrap < Recipes[B].BlueprintScrap; });
+					for (int32 n = 1; n < Branch.Value.Num(); ++n)
+					{
+						Cache.Prerequisite[Branch.Value[n]] = Branch.Value[n - 1];
+					}
+				}
+			}
+			return Cache;
+		}
+	}
+
+	int32 GetPrerequisite(int32 RecipeIndex)
+	{
+		const FTechTreeCache& Cache = GetTechTreeCache();
+		return Cache.Prerequisite.IsValidIndex(RecipeIndex) ? Cache.Prerequisite[RecipeIndex] : INDEX_NONE;
+	}
+
+	void GetTechTree(int32 BenchLevel, TArray<TPair<FString, TArray<int32>>>& OutBranches)
+	{
+		const FTechTreeCache& Cache = GetTechTreeCache();
+		const TArray<TPair<FString, TArray<int32>>>* Tree = Cache.Trees.Find(BenchLevel);
+		OutBranches = Tree ? *Tree : TArray<TPair<FString, TArray<int32>>>();
 	}
 }

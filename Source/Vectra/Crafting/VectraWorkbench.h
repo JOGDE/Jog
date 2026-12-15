@@ -39,7 +39,7 @@ public:
 
 	//~ IVectraInteractable
 	virtual FText GetInteractPrompt() const override;
-	virtual void OnInteract(AShooterCharacter* User) override {}
+	virtual void OnInteract(AShooterCharacter* User) override;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 

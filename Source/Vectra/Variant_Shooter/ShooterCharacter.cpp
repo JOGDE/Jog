@@ -42,6 +42,7 @@
 #include "Menu/VectraProfileSubsystem.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Combat/VectraReconDrone.h"
+#include "Crafting/VectraArcShredder.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraHeroTypes.h"
 #include "Building/VectraLock.h"
@@ -341,6 +342,7 @@ void AShooterCharacter::OnRep_CurrentHP()
 		}
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		CloseLockPanel();
 		bRespawnRequested = false;
 
@@ -821,6 +823,7 @@ void AShooterCharacter::Die()
 	{
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		CloseLockPanel();
 		bRespawnRequested = false;
 	}
@@ -1084,6 +1087,13 @@ void AShooterCharacter::DoInteract()
 		return;
 	}
 
+	// E again closes the workbench tech tree
+	if (TechTreeLevel > 0)
+	{
+		CloseTechTree();
+		return;
+	}
+
 	// E while looting closes the container
 	if (bInventoryOpen && LootingContainer)
 	{
@@ -1119,11 +1129,12 @@ void AShooterCharacter::DoToggleInventory()
 	}
 
 	// Tab also closes the keypad, the character select and the map
-	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen)
+	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen || TechTreeLevel > 0)
 	{
 		CloseLockPanel();
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		RefreshMouseMode();
 		return;
 	}
@@ -1910,6 +1921,21 @@ void AShooterCharacter::DropItemAtFeet(FName ItemId, int32 Amount)
 
 void AShooterCharacter::ServerToggleFurnace_Implementation()
 {
+	// the same button runs the Arc-Shredder
+	if (AVectraArcShredder* Shredder = Cast<AVectraArcShredder>(LootingContainer))
+	{
+		if (IsDead())
+		{
+			return;
+		}
+		const bool bTurnOn = !Shredder->IsSwitchedOn();
+		if (!Shredder->SetSwitchedOn(bTurnOn) && bTurnOn)
+		{
+			ClientNotice(TEXT("Put guns, armor, tools or components in the top row first"));
+		}
+		return;
+	}
+
 	AVectraFurnace* Furnace = Cast<AVectraFurnace>(LootingContainer);
 	if (!Furnace || IsDead())
 	{
@@ -2022,6 +2048,7 @@ void AShooterCharacter::OnRep_Downed()
 		CloseLockPanel();
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 	}
 }
 
@@ -2340,6 +2367,7 @@ void AShooterCharacter::OpenLockPanel(AActor* Target, bool bSetCode)
 	}
 	bHeroSelectOpen = false;
 	bMapOpen = false;
+	TechTreeLevel = 0;
 	DoStopFiring();
 
 	LockPanelTarget = Target;
@@ -2617,6 +2645,7 @@ void AShooterCharacter::SetHeroSelectOpen(bool bOpen)
 	if (bOpen)
 	{
 		bMapOpen = false;
+		TechTreeLevel = 0;
 	}
 	RefreshMouseMode();
 }
@@ -2630,6 +2659,30 @@ void AShooterCharacter::DoMap()
 	SetMapOpen(!bMapOpen);
 }
 
+void AShooterCharacter::ClientOpenTechTree_Implementation(int32 BenchLevel)
+{
+	if (IsDead() || bPilotingDrone)
+	{
+		return;
+	}
+	if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+	CloseLockPanel();
+	bHeroSelectOpen = false;
+	bMapOpen = false;
+	DoStopFiring();
+	TechTreeLevel = FMath::Clamp(BenchLevel, 1, 3);
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::CloseTechTree()
+{
+	TechTreeLevel = 0;
+	RefreshMouseMode();
+}
+
 void AShooterCharacter::SetMapOpen(bool bOpen)
 {
 	if (bOpen)
@@ -2640,6 +2693,7 @@ void AShooterCharacter::SetMapOpen(bool bOpen)
 		}
 		CloseLockPanel();
 		bHeroSelectOpen = false;
+		TechTreeLevel = 0;
 		DoStopFiring();
 	}
 	bMapOpen = bOpen;
@@ -2878,6 +2932,7 @@ void AShooterCharacter::SetPilotedDrone(AVectraReconDrone* Drone)
 			CloseLockPanel();
 			bHeroSelectOpen = false;
 			bMapOpen = false;
+			TechTreeLevel = 0;
 		}
 		if (HasAuthority())
 		{
