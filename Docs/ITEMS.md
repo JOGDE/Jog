@@ -4,7 +4,7 @@ The loop is Rust's: break barrels and open crates at outposts for **Flux-Core** 
 
 Item ids in code never change (saves and recipes use them). Only the names shown in game are below. Code: `Inventory/VectraItemTypes.cpp` (items, rarity), `Inventory/VectraLootTables.cpp` (loot), `Crafting/VectraCraftingTypes.cpp` (recipes), `Combat/VectraGunTypes.cpp` (guns, armor), `Survival/VectraSurvivalComponent.cpp` (meds), `Combat/VectraCharge.cpp` (explosives), `World/VectraAirdrop.cpp` (airdrop).
 
-**Workbench.** WB0 = craft anywhere, WB1/WB2/WB3 = needs that workbench level. "Loot" = can't be crafted. BP = Flux-Core to learn the blueprint.
+**Workbench.** WB0 = craft anywhere, WB1/WB2/WB3 = needs that workbench level. BP = Flux-Core to learn the blueprint. Since 2026-12-15 **every item can be crafted** (Jonah: "craftable from other items like Rust"); the "Loot" entries below are still found in crates but now also have a Kinetic Forge recipe (see the crafting chain).
 
 **Guesses.** Jonah's sheet gives names and pictures only. Ammo, fire mode, numbers, workbench level and BP cost below are Claude's first pass, marked *(guess)* where Jonah hasn't said. Change anything.
 
@@ -18,7 +18,7 @@ Every item with a tier shows a coloured strip along the bottom of its inventory 
 | Uncommon | Blue | 28% | Industrial Crates |
 | Rare | Purple | 12% | Military & High-Sec Lockers |
 | Epic | Gold | 4% | Vault Crates (behind chip doors), cargo airship |
-| Legendary | Red | 1% | **Airdrops only** |
+| Legendary | Red | 1% | **Airdrops** (or a costly Kinetic Forge upgrade of the epic item) |
 
 ## Currency and resources
 
@@ -33,7 +33,50 @@ Every item with a tier shows a coloured strip along the bottom of its inventory 
 | **Ferro Ingot** | Industrial and better crates | WB2/WB3 guns and armor |
 | **Lava Glass** | Vault and Cargo crates | Shaped Charges |
 
-Components (loot only): Cordage, Steel Tube, Spring Coil, Trigger Group, Alloy Plate, Cog Set, Circuit Board, Optic Lens, Servo Motor.
+Components: Cordage, Steel Tube, Spring Coil, Trigger Group, Alloy Plate, Cog Set, Circuit Board, Optic Lens, Servo Motor. Found in loot, or crafted (below).
+
+## The crafting chain
+
+Like Rust, everything is built up from what you gather: **raw** (wood, stone, cloth, ores, berries, cactus) → **furnace** (Iron Shards, Brimstone, Charcoal) → **materials and components** → **guns, armor, shields, meds, raid gear**. Each bench unlocks the next step. Components need no blueprint; the bench and their Flux-Core cost gate them. Every component costs more Flux-Core and metal than the Arc-Shredder gives back for it, so crafting and shredding can never make Flux-Core.
+
+| Makes | Bench | Cost |
+| --- | --- | --- |
+| Cordage | WB0 | 15 Cloth, 3 Flux-Core |
+| Steel Tube | WB1 | 40 Iron Shards, 8 Flux-Core |
+| Spring Coil | WB1 | 30 Iron Shards, 10 Flux-Core |
+| Alloy Plate | WB1 | 50 Iron Shards, 8 Flux-Core |
+| Ferro Ingot | WB1 | 30 Iron Shards, 10 Charcoal |
+| Cog Set | WB2 | 60 Iron Shards, 15 Flux-Core |
+| Trigger Group | WB2 | 40 Iron Shards, 1 Spring Coil, 12 Flux-Core |
+| Optic Lens | WB2 | 100 Stone, 1 Ferro Ingot, 20 Flux-Core |
+| Circuit Board | WB2 | 2 Ferro Ingot, 20 Brimstone, 25 Flux-Core |
+| Servo Motor | WB2 | 3 Ferro Ingot, 1 Cog Set, 1 Circuit Board, 10 Flux-Core |
+| Lava Glass | WB2 | 150 Stone, 30 Brimstone, 30 Charcoal, 10 Flux-Core |
+
+Items that used to be loot only, now craftable at the Kinetic Forge (WB3) once the blueprint is learned:
+
+| Item | Cost | BP |
+| --- | --- | --- |
+| Apex-47 | 60 Ferro, 3 Steel Tube, 2 Spring, 2 Trigger Group, 1 Cog Set, 150 Flux-Core | 750 |
+| Harpoon-X | 40 Ferro, 2 Steel Tube, 3 Spring, 3 Cordage, 1 Cog Set, 150 Flux-Core | 750 |
+| Rail-Spike | 50 Ferro, 3 Steel Tube, 2 Servo, 2 Circuit Board, 2 Lava Glass, 175 Flux-Core | 900 |
+| Overclock LMG | 80 Ferro, 4 Steel Tube, 2 Cog Set, 1 Servo, 1 Trigger Group, 175 Flux-Core | 900 |
+| Arc-Welder | 50 Ferro, 4 Circuit Board, 1 Servo, 2 Lava Glass, 175 Flux-Core | 900 |
+| "Prototype" Rail-Spike | a Rail-Spike + 2 Servo, 3 Circuit Board, 5 Lava Glass, 400 Flux-Core | 1500 |
+| "Vented" Overclock LMG | an Overclock LMG + 3 Cog Set, 2 Servo, 3 Lava Glass, 400 Flux-Core | 1500 |
+| "Hyper-Arc" Welder | an Arc-Welder + 4 Circuit Board, 2 Servo, 5 Lava Glass, 400 Flux-Core | 1500 |
+| Ballistic Mask | 25 Ferro, 2 Alloy Plate, 1 Optic Lens, 20 Cloth, 60 Flux-Core | 450 |
+| Apex Tactical Visor | 35 Ferro, 3 Alloy Plate, 1 Optic Lens, 1 Circuit Board, 120 Flux-Core | 750 |
+| Apex Overcharger | 40 Ferro, 4 Alloy Plate, 2 Circuit Board, 1 Servo, 30 Cloth, 150 Flux-Core | 800 |
+| "Apex Dread" Armor | an Apex Overcharger + 6 Alloy Plate, 1 Servo, 5 Lava Glass, 400 Flux-Core | 1500 |
+| Phoenix Injector | 1 Medkit-Nano, 1 Adrenaline Pen, 1 Overcharge Core, 1 Lava Glass | 500 |
+| Rail Slug x2 | 3 Ferro, 20 Blast Powder, 1 Lava Glass | 300 |
+| Access Chip Mk1 / Mk2 / Mk3 | WB1 / WB2 / WB3; each needs the chip before it, plus Circuit Boards, Servo, Lava Glass and 50 / 150 / 400 Flux-Core | 100 / 300 / 750 |
+| Airdrop Signal | 2 Circuit Board, 1 Servo, 50 Blast Powder, 10 Cloth, 600 Flux-Core | 1000 |
+
+Food (WB0, no blueprint): Water Flask (4 Cactus Flesh, 5 Cloth), Trail Bar (4 Berries, 2 Cactus), Tinned Stew (6 Berries, 2 Cactus, 10 Iron Shards), Field Ration (WB1: a Stew, a Trail Bar and a Water Flask).
+
+Only gathered and smelted resources (and door keys, which locks make) have no recipe. Recipes are in `Crafting/VectraCraftingTypes.cpp`; the raid set's are in `Combat/VectraRaidTypes.cpp`.
 
 ## Guns (fixed recoil pattern on every gun, no bloom)
 
@@ -56,14 +99,14 @@ Damage is on the 100-HP scale per bullet (per pellet for shotguns).
 | Deadeye-MkII | Rare | Lever action | 5.56mm AP | 7 | 60 | Lever | WB2, BP 250 |
 | Slag-Hammer | Rare | Slag cannon | High-Pressure Slag | 2 | 10 × 16 | Break-action | WB2, BP 250 |
 | Kinetic-0 | Rare | Slug cannon | Improvised Shells | 4 | 92 | Single | WB3, BP 400 |
-| Apex-47 | Epic | Heavy AR | 5.56mm AP | 30 | 50 | Auto | Loot |
-| Rail-Spike | Epic | Rail rifle | Rail Slug | 3 | 110 | Single | Loot |
-| Overclock LMG | Epic | LMG | 5.56mm AP | 100 | 40 | Auto | Loot |
-| Arc-Welder | Epic | Arc beam | Energy Capacitor Cell | 40 | 15 | Auto (very fast) | Loot |
-| Harpoon-X | Epic | Harpoon gun | Harpoon Bolt | 1 | 95 | Single | Loot |
-| **"Prototype" Rail-Spike** | Legendary | | Rail Slug | 4 | 130 | Single | Airdrop |
-| **"Vented" Overclock LMG** | Legendary | | 5.56mm AP | 150 | 42 | Auto | Airdrop |
-| **"Hyper-Arc" Welder** | Legendary | | Energy Capacitor Cell | 60 | 17 | Auto | Airdrop |
+| Apex-47 | Epic | Heavy AR | 5.56mm AP | 30 | 50 | Auto | WB3, BP 750-900 |
+| Rail-Spike | Epic | Rail rifle | Rail Slug | 3 | 110 | Single | WB3, BP 750-900 |
+| Overclock LMG | Epic | LMG | 5.56mm AP | 100 | 40 | Auto | WB3, BP 750-900 |
+| Arc-Welder | Epic | Arc beam | Energy Capacitor Cell | 40 | 15 | Auto (very fast) | WB3, BP 750-900 |
+| Harpoon-X | Epic | Harpoon gun | Harpoon Bolt | 1 | 95 | Single | WB3, BP 750-900 |
+| **"Prototype" Rail-Spike** | Legendary | | Rail Slug | 4 | 130 | Single | Airdrop, or WB3 upgrade (BP 1500) |
+| **"Vented" Overclock LMG** | Legendary | | 5.56mm AP | 150 | 42 | Auto | Airdrop, or WB3 upgrade (BP 1500) |
+| **"Hyper-Arc" Welder** | Legendary | | Energy Capacitor Cell | 60 | 17 | Auto | Airdrop, or WB3 upgrade (BP 1500) |
 
 60% of guns found in crates come with one magazine of their ammo (Jonah's rule).
 
@@ -80,27 +123,40 @@ Damage is on the 100-HP scale per bullet (per pellet for shotguns).
 | Energy Capacitor Cell | Uncommon | x40 | WB2 (needs a Circuit Board) |
 | Pipe Bomb Round (40mm) | Uncommon | | WB3 |
 | Harpoon Bolt | Rare | | WB2 |
-| Rail Slug | Epic | | Loot |
+| Rail Slug | Epic | | WB3 |
 
 ## Armor (head / chest / legs)
 
-Helmets only protect the head (Jonah's headshot reduction numbers). Chest pieces take the place of Jonah's shield vests until shields exist (see Open questions).
+Helmets only protect the head (Jonah's headshot reduction numbers). **Chest pieces carry your shield** (next section) instead of cutting bullet damage; they still soften melee and blasts. Leg pieces reduce leg-shot damage.
 
-| Piece | Slot | Rarity | Bullet reduction | Craft |
+| Piece | Slot | Rarity | Bullet reduction / shield | Craft |
 | --- | --- | --- | --- | --- |
 | Crude Helmet | Head | Common | 15% headshots | WB0 |
 | Reinforced Hardhat | Head | Uncommon | 25% headshots | WB2 |
-| Ballistic Mask | Head | Rare | 40% headshots | Loot |
-| Apex Tactical Visor | Head | Epic | 50% headshots | Loot |
-| Padded Vest | Chest | Common | 8% | WB0 |
-| Scrap Vest | Chest | Common | 12% | WB1 |
-| Kevlar Rig | Chest | Uncommon | 20% | WB2 |
-| Kinetic Shield Vest | Chest | Rare | 28% | WB3 |
-| Apex Overcharger | Chest | Epic | 35% | Loot |
-| **"Apex Dread" Armor** | Chest | Legendary | 42% | Airdrop |
+| Ballistic Mask | Head | Rare | 40% headshots | Loot + WB3 |
+| Apex Tactical Visor | Head | Epic | 50% headshots | Loot + WB3 |
+| Padded Vest | Chest | Common | 25 shield | WB0 |
+| Scrap Vest | Chest | Common | 50 shield | WB1 |
+| Kevlar Rig | Chest | Uncommon | 75 shield | WB2 |
+| Kinetic Shield Vest | Chest | Rare | 100 shield | WB3 |
+| Apex Overcharger | Chest | Epic | 125 shield | Loot + WB3 |
+| **"Apex Dread" Armor** | Chest | Legendary | 150 shield | Airdrop + WB3 |
 | Padded Trousers | Legs | Common | 5% | WB0 |
 | Salvage Plate Tassets | Legs | Uncommon | 12% | WB1 |
 | Ferro Greaves | Legs | Rare | 20% | WB3 |
+
+## Shields (Apex-style, Jonah approved 2026-12-15)
+
+A blue shield bar sits above your health while you wear a shield chest piece. Damage hits the shield first; only what's left over reaches health. Shields don't refill on their own. The charge is stored **on the vest**: a newly crafted or looted vest is full, and a vest you take off, drop, or loot from a body keeps whatever charge it had. Numbers are Claude's first pass (25 per tier, like Apex); change any of them.
+
+| Item | Rarity | Effect | Craft | Found in |
+| --- | --- | --- | --- | --- |
+| Scrap Battery | Common | +25 shield over 3 s | WB0: 20 Iron Shards, 10 Brimstone, 2 Cloth | Barrels, Supply and Medical Crates |
+| Shield Cell Bundle | Uncommon | +50 shield over 4 s | WB1: 2 Scrap Batteries, 1 Cordage (BP 75) | Industrial, Medical and Military Crates |
+| Overcharge Core | Rare | Fills any shield over 5 s | WB2: 1 Circuit Board, 3 Ferro, 30 Brimstone, 15 Flux-Core (BP 250) | Military, Vault and Cargo Crates |
+| Phoenix Injector | Epic | Full health **and** full shield over 6 s, plus food and water | WB3 (above) | Vault and Cargo Crates |
+
+Hold one and click to use it, like a bandage. You need a shield vest on. Test: `Vectra.GiveShieldKit`, `Vectra.HurtMe 40`, `Vectra.ShieldStatus` (console, listen host).
 
 ## Meds and food
 
@@ -109,7 +165,7 @@ Helmets only protect the head (Jonah's headshot reduction numbers). Chest pieces
 | Cloth Wrap Bandage | Common | 25 HP over 3 s |
 | Adrenaline Pen | Uncommon | +25 now, +15 over 3 s (sprint boost later, see Open questions) |
 | Medkit-Nano | Rare | +100 instantly |
-| Phoenix Injector | Epic | Full HP over 6 s, plus food and water |
+| Phoenix Injector | Epic | Full HP and full shield over 6 s, plus food and water |
 | Tinned Stew, Trail Bar, Field Ration, Water Flask | | Food and water |
 
 ## Explosives (raiding)
@@ -152,7 +208,7 @@ Within a container, Jonah's drop percentages are used as weights, so the relativ
 
 Nothing from the design was dropped. These parts aren't in the game yet, and each has a recommendation:
 
-1. **Shields** (Scrap Battery, Shield Cell Bundle, Overcharge Core, shield capacity on vests, the shield half of the Phoenix Injector). Vectra has no shield bar yet. *Recommendation:* add an Apex-style shield bar on top of HP, fed by the chest piece, with the three shield items as its heals. For now, vests reduce damage instead.
+1. **Shields**: done (see Shields above). Jonah approved the recommendations on 2026-12-15 ("go with your picks"); items 2-7 below follow, in order.
 2. **Attachments** (all of them, plus the compatibility rules). Guns have no attachment slots yet. *Recommendation:* add them next as their own task: sights, muzzle, mag, grip. The Vulture's thermal scope and the Long-Line's 3x come with it.
 3. **Grenades** (Slag, Shock, Thermite Cluster). Throwing now exists (the airdrop signal uses it). *Recommendation:* add all three next; they're quick to build on that.
 4. **Utility vs. abilities.** Grapple Fuel Canister overlaps Vex's grapple, the Deployable Jump-Pad overlaps a character ability, and the Magnetic Grapple Harness and Overdrive Jetpack are movement (Astra's area). *Recommendation:* make Grapple Fuel a "refill your tactical cooldown" item and leave out the Jump-Pad, Harness and Jetpack so the characters stay special. Jetpack only if you want it, done with Astra.

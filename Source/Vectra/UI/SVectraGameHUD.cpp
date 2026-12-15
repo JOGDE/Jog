@@ -13,6 +13,7 @@
 #include "Survival/VectraSurvivalComponent.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Combat/VectraHeroTypes.h"
+#include "Combat/VectraShieldTypes.h"
 #include "Building/VectraLock.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -978,6 +979,29 @@ TSharedRef<SWidget> SVectraGameHUD::MakeStatusPanel()
 			})
 		]
 
+		// shield (only while wearing a chest piece that holds one)
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+		[
+			SNew(SBox)
+			.Visibility_Lambda([Weak]()
+			{
+				return (Weak.IsValid() && !Weak->IsDowned() && VectraShields::GetMaxShield(Weak->GetWearInventory()) > 0.f) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+			})
+			[
+				MakeBar([Weak]()
+					{
+						const UVectraInventoryComponent* Wear = Weak.IsValid() ? Weak->GetWearInventory() : nullptr;
+						return VectraShields::GetShield(Wear) / FMath::Max(1.f, VectraShields::GetMaxShield(Wear));
+					},
+					FLinearColor(0.35f, 0.65f, 1.0f, 0.9f),
+					[Weak]()
+					{
+						const UVectraInventoryComponent* Wear = Weak.IsValid() ? Weak->GetWearInventory() : nullptr;
+						return FText::FromString(FString::Printf(TEXT("Shield  %d / %d"),
+							FMath::CeilToInt(VectraShields::GetShield(Wear)), FMath::RoundToInt(VectraShields::GetMaxShield(Wear))));
+					})
+			]
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
 		[
 			MakeBar([Weak]() { return Weak.IsValid() ? Weak->GetHealth() / FMath::Max(1.f, Weak->GetMaxHealth()) : 0.f; },
@@ -1503,9 +1527,24 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 				.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 				.Text(FText::FromString(TEXT("Each column is a branch: learn from the top down, in whichever branch you want first. Gold = ready to learn, green = learned, grey = learn the one above first.")))
 			]
+			// the Kinetic Forge tree now holds every epic and legendary gun, so let it scroll
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				Trees
+				SNew(SBox)
+				.MaxDesiredHeight(640.f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Vertical)
+					+ SScrollBox::Slot()
+					[
+						SNew(SScrollBox)
+						.Orientation(Orient_Horizontal)
+						+ SScrollBox::Slot()
+						[
+							Trees
+						]
+					]
+				]
 			]
 		];
 }

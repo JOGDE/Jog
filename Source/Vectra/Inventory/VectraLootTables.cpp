@@ -47,6 +47,7 @@ namespace VectraLoot
 				MakePick(TEXT("rifle_ammo"),       6, 8, 16),
 				MakePick(TEXT("shotgun_shells"),   6,  3,  6),
 				MakePick(TEXT("bandage"),          6),
+				MakePick(TEXT("scrap_battery"),    5),
 				MakePick(TEXT("charcoal"),         6, 20, 50),
 			}),
 
@@ -61,6 +62,7 @@ namespace VectraLoot
 				MakePick(TEXT("steel_nails"),    120, 60, 60),
 				MakePick(TEXT("shotgun_shells"), 100, 12, 12),   // Improvised Shells x12
 				MakePick(TEXT("bandage"),        120, 1, 2),
+				MakePick(TEXT("scrap_battery"),  100, 1, 2),     // shields
 				MakePick(TEXT("road_sign_vest"),  50),            // Scrap Vest
 				MakePick(TEXT("wood_helmet"),     40),            // Crude Helmet
 				MakePick(TEXT("scrap"),           90, 15, 25),    // Flux-Core
@@ -95,6 +97,8 @@ namespace VectraLoot
 				MakePick(TEXT("slag_shells"),     80, 16, 16),   // High-Pressure Slag x16
 				MakePick(TEXT("arc_cell"),        70, 40, 40),   // Energy Capacitor Cells x40
 				MakePick(TEXT("medical_syringe"), 75),           // Adrenaline Pen
+				MakePick(TEXT("shield_cell_bundle"), 70),        // shields
+				MakePick(TEXT("scrap_battery"),   50, 2, 3),
 				MakePick(TEXT("kevlar_rig"),      35),
 				MakePick(TEXT("metal_facemask"),  35),           // Reinforced Hardhat
 				// Vectra extras
@@ -124,6 +128,8 @@ namespace VectraLoot
 				MakePick(TEXT("bandage"),         12, 1, 3),
 				MakePick(TEXT("medical_syringe"),  8, 1, 2),
 				MakePick(TEXT("trauma_kit"),       2),
+				MakePick(TEXT("scrap_battery"),    8, 1, 2),
+				MakePick(TEXT("shield_cell_bundle"), 3),
 				MakePick(TEXT("cloth"),            6, 10, 25),
 			}),
 
@@ -140,6 +146,8 @@ namespace VectraLoot
 				MakePick(TEXT("metal_chestplate"),35),           // Kinetic Shield Vest
 				MakePick(TEXT("obsidian_helm"),   30),           // Ballistic Mask
 				MakePick(TEXT("trauma_kit"),      60),           // Medkit-Nano
+				MakePick(TEXT("overcharge_core"), 45),           // shields
+				MakePick(TEXT("shield_cell_bundle"), 50, 1, 2),
 				// Vectra extras
 				MakePick(TEXT("rifle_ap"),        50, 30, 60),
 				MakePick(TEXT("slag_shells"),     25, 8, 16),
@@ -168,6 +176,7 @@ namespace VectraLoot
 				MakePick(TEXT("apex_overcharger"),45),
 				MakePick(TEXT("apex_visor"),      45),
 				MakePick(TEXT("phoenix_injector"),90),
+				MakePick(TEXT("overcharge_core"), 70, 1, 2),
 				// Vectra extras
 				MakePick(TEXT("rifle_ap"),        60, 45, 90),
 				MakePick(TEXT("rail_slug"),       40, 4, 8),
@@ -193,6 +202,7 @@ namespace VectraLoot
 				MakePick(TEXT("apex_overcharger"),45),
 				MakePick(TEXT("apex_visor"),      45),
 				MakePick(TEXT("phoenix_injector"),90, 1, 2),
+				MakePick(TEXT("overcharge_core"), 70, 1, 2),
 				MakePick(TEXT("valkyrie_m"),      40),
 				MakePick(TEXT("vulture_308"),     30),
 				MakePick(TEXT("rifle_ap"),        70, 60, 120),

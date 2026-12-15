@@ -109,7 +109,7 @@ namespace VectraItems
 			MakeItem(TEXT("hq_metal"),        TEXT("Ferro Ingot"),      100,  FLinearColor(0.55f, 0.62f, 0.70f)),
 			MakeItem(TEXT("lava_glass"),      TEXT("Lava Glass"),       50,   FLinearColor(0.60f, 0.12f, 0.05f)),
 
-			// components (found in loot, not crafted)
+			// components (found in loot, or crafted from raw materials and Flux-Core)
 			MakeItem(TEXT("rope"),            TEXT("Cordage"),          50,   FLinearColor(0.60f, 0.50f, 0.30f)),
 			MakeItem(TEXT("gears"),           TEXT("Cog Set"),          20,   FLinearColor(0.55f, 0.55f, 0.60f)),
 			MakeItem(TEXT("metal_pipe"),      TEXT("Steel Tube"),       20,   FLinearColor(0.40f, 0.45f, 0.50f)),
@@ -150,6 +150,11 @@ namespace VectraItems
 			MakeItem(TEXT("phoenix_injector"), TEXT("Phoenix Injector"), 1,  FLinearColor(0.95f, 0.55f, 0.10f)),
 			MakeItem(TEXT("trauma_kit"),      TEXT("Medkit-Nano"),      2,    FLinearColor(0.85f, 0.85f, 0.25f)),
 
+			// shields: recharge the shield on your chest piece (hold and click, like meds)
+			MakeItem(TEXT("scrap_battery"),     TEXT("Scrap Battery"),      6, FLinearColor(0.35f, 0.60f, 0.95f)),
+			MakeItem(TEXT("shield_cell_bundle"),TEXT("Shield Cell Bundle"), 3, FLinearColor(0.25f, 0.45f, 1.00f)),
+			MakeItem(TEXT("overcharge_core"),   TEXT("Overcharge Core"),    2, FLinearColor(0.55f, 0.35f, 1.00f)),
+
 			// food and water
 			MakeItem(TEXT("can_of_beans"),    TEXT("Tinned Stew"),      10,   FLinearColor(0.60f, 0.35f, 0.20f)),
 			MakeItem(TEXT("granola_bar"),     TEXT("Trail Bar"),        10,   FLinearColor(0.70f, 0.55f, 0.30f)),
@@ -176,14 +181,14 @@ namespace VectraItems
 			// Common
 			{ TEXT("scrapper_556"), 0 }, { TEXT("rivet_9"), 0 }, { TEXT("skitter"), 0 },
 			{ TEXT("rifle_ammo"), 0 }, { TEXT("steel_nails"), 0 }, { TEXT("shotgun_shells"), 0 }, { TEXT("pistol_ammo"), 0 },
-			{ TEXT("bandage"), 0 }, { TEXT("wood_helmet"), 0 }, { TEXT("road_sign_vest"), 0 }, { TEXT("hide_vest"), 0 }, { TEXT("hide_pants"), 0 },
+			{ TEXT("bandage"), 0 }, { TEXT("scrap_battery"), 0 }, { TEXT("wood_helmet"), 0 }, { TEXT("road_sign_vest"), 0 }, { TEXT("hide_vest"), 0 }, { TEXT("hide_pants"), 0 },
 			// Uncommon
 			{ TEXT("cinder_7"), 1 }, { TEXT("buzzsaw_45"), 1 }, { TEXT("breacher_12"), 1 }, { TEXT("long_line"), 1 }, { TEXT("shrapnel_8"), 1 }, { TEXT("thumper_gl"), 1 },
 			{ TEXT("rifle_ap"), 1 }, { TEXT("slag_shells"), 1 }, { TEXT("arc_cell"), 1 }, { TEXT("grenade_40mm"), 1 },
-			{ TEXT("medical_syringe"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
+			{ TEXT("medical_syringe"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
 			// Rare
 			{ TEXT("valkyrie_m"), 2 }, { TEXT("jolt_x"), 2 }, { TEXT("vulture_308"), 2 }, { TEXT("deadeye_mk2"), 2 }, { TEXT("slag_hammer"), 2 }, { TEXT("kinetic_0"), 2 },
-			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("harpoon_bolt"), 2 },
+			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },
 			// Epic
 			{ TEXT("apex_47"), 3 }, { TEXT("rail_spike"), 3 }, { TEXT("overclock_lmg"), 3 }, { TEXT("arc_welder"), 3 }, { TEXT("harpoon_x"), 3 },
 			{ TEXT("apex_overcharger"), 3 }, { TEXT("apex_visor"), 3 }, { TEXT("phoenix_injector"), 3 }, { TEXT("rail_slug"), 3 }, { TEXT("shaped_charge"), 3 }, { TEXT("drop_signal"), 3 },

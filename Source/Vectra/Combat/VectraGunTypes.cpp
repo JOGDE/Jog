@@ -66,7 +66,7 @@ const FVectraGunStats* VectraGuns::Find(FName Item)
 			  V( 0.12f, 0.30f), V( 0.14f, 0.28f), V( 0.15f, 0.25f), V( 0.14f, 0.22f), V( 0.10f, 0.20f), V( 0.05f, 0.20f), V( 0.00f, 0.20f), V(-0.05f, 0.18f),
 			  V(-0.08f, 0.18f), V(-0.10f, 0.16f), V(-0.08f, 0.16f), V(-0.04f, 0.16f), V( 0.00f, 0.15f), V( 0.04f, 0.15f), V( 0.06f, 0.15f), V( 0.04f, 0.15f) }),
 
-		// Cinder-7: heated carbine (loot only). Fast, hard pull to the left that it never comes back from
+		// Cinder-7: heated carbine. Fast, hard pull to the left that it never comes back from
 		Gun(TEXT("cinder_7"), 30, 0.11f, true, 45.f, 2.3f, 1.f, 8,
 			MakeRecoilPattern(30, 0.60f, 0.22f, 0.10f, 10.f, -0.12f)),
 
@@ -119,7 +119,7 @@ const FVectraGunStats* VectraGuns::Find(FName Item)
 		Gun(TEXT("long_line"), 8, 0.45f, false, 62.f, 2.8f, 1.f, 2,
 			{ V(0.03f, 1.3f), V(-0.03f, 1.3f) }),
 
-		// Rail-Spike: rail rifle on Rail Slugs (loot only). 3 shots, hits harder than anything
+		// Rail-Spike: rail rifle on Rail Slugs. 3 shots, hits harder than anything
 		Gun(TEXT("rail_spike"), 3, 1.4f, false, 110.f, 4.0f, 1.f, 1,
 			{ V(0.0f, 4.2f) }),
 
@@ -128,7 +128,7 @@ const FVectraGunStats* VectraGuns::Find(FName Item)
 			{ V(0.05f, 2.2f), V(-0.05f, 2.2f) }),
 
 		// ---- heavy and special ----
-		// Overclock LMG (loot only): 100-round belt. Heavy start, settles into a slow drift right
+		// Overclock LMG: 100-round belt. Heavy start, settles into a slow drift right
 		Gun(TEXT("overclock_lmg"), 100, 0.10f, true, 40.f, 5.0f, 1.f, 12,
 			MakeRecoilPattern(100, 0.70f, 0.16f, 0.06f, 16.f, 0.05f)),
 
@@ -136,7 +136,7 @@ const FVectraGunStats* VectraGuns::Find(FName Item)
 		Gun(TEXT("thumper_gl"), 3, 0.9f, false, 0.f, 3.0f, 1.f, 1,
 			{ V(0.0f, 2.5f) }),
 
-		// Arc-Welder (loot only): energy projector on Arc Cells. Melts up close, almost no kick
+		// Arc-Welder: energy projector on Arc Cells. Melts up close, almost no kick
 		Gun(TEXT("arc_welder"), 40, 0.06f, true, 15.f, 3.0f, 1.f, 10,
 			MakeRecoilPattern(40, 0.12f, 0.08f, 0.05f, 5.f, 0.f)),
 
@@ -203,18 +203,19 @@ const FVectraArmorStats* VectraArmor::Find(FName Item)
 	static const TArray<FVectraArmorStats> Table = {
 		//  item                 slot  bullet melee explosion
 		// Jonah's loot design: helmets reduce headshot damage only (15 / 25 / 40 / 50%).
-		// His chest pieces give shield capacity; until shields exist they reduce body-shot damage instead.
+		// His chest pieces carry the shield instead (25 / 50 / 75 / 100 / 125 / 150 points, see
+		// Combat/VectraShieldTypes.cpp), so they no longer cut bullet damage, only melee and blasts.
 		//  item                  slot  bullet melee explosion headOnly
 		A(TEXT("wood_helmet"),      0, 0.15f, 0.10f, 0.05f, true),    // Crude Helmet (T1)
 		A(TEXT("metal_facemask"),   0, 0.25f, 0.20f, 0.10f, true),    // Reinforced Hardhat (T2)
 		A(TEXT("obsidian_helm"),    0, 0.40f, 0.30f, 0.15f, true),    // Ballistic Mask (T3)
 		A(TEXT("apex_visor"),       0, 0.50f, 0.35f, 0.20f, true),    // Apex Tactical Visor (T4)
-		A(TEXT("hide_vest"),        1, 0.08f, 0.15f, 0.05f, false),   // Padded Vest
-		A(TEXT("road_sign_vest"),   1, 0.12f, 0.20f, 0.08f, false),   // Scrap Vest (T1)
-		A(TEXT("kevlar_rig"),       1, 0.20f, 0.25f, 0.10f, false),   // Kevlar Rig (T2)
-		A(TEXT("metal_chestplate"), 1, 0.28f, 0.30f, 0.15f, false),   // Kinetic Shield Vest (T3)
-		A(TEXT("apex_overcharger"), 1, 0.35f, 0.35f, 0.18f, false),   // Apex Overcharger (T4)
-		A(TEXT("apex_dread"),       1, 0.42f, 0.40f, 0.22f, false),   // Apex Dread (T5)
+		A(TEXT("hide_vest"),        1, 0.00f, 0.15f, 0.05f, false),   // Padded Vest
+		A(TEXT("road_sign_vest"),   1, 0.00f, 0.20f, 0.08f, false),   // Scrap Vest (T1)
+		A(TEXT("kevlar_rig"),       1, 0.00f, 0.25f, 0.10f, false),   // Kevlar Rig (T2)
+		A(TEXT("metal_chestplate"), 1, 0.00f, 0.30f, 0.15f, false),   // Kinetic Shield Vest (T3)
+		A(TEXT("apex_overcharger"), 1, 0.00f, 0.35f, 0.18f, false),   // Apex Overcharger (T4)
+		A(TEXT("apex_dread"),       1, 0.00f, 0.40f, 0.22f, false),   // Apex Dread (T5)
 		A(TEXT("hide_pants"),       2, 0.05f, 0.10f, 0.05f, false),   // Padded Trousers
 		A(TEXT("road_sign_kilt"),   2, 0.12f, 0.15f, 0.08f, false),   // Salvage Plate Tassets
 		A(TEXT("ferro_greaves"),    2, 0.20f, 0.20f, 0.12f, false),   // Ferro Greaves

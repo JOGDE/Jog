@@ -18,6 +18,10 @@ struct FVectraConsumable
 	float Calories = 0.f;
 	float Water = 0.f;
 	float UseCooldown = 1.f;
+
+	/** Shield points restored over ShieldSeconds (needs a shield chest piece worn) */
+	float Shield = 0.f;
+	float ShieldSeconds = 0.f;
 };
 
 /**
@@ -70,6 +74,8 @@ protected:
 
 	float HealPool = 0.f;
 	float HealRate = 0.f;
+	float ShieldPool = 0.f;
+	float ShieldRate = 0.f;
 	float StarveTimer = 0.f;
 	double NextUseTime = 0.0;
 	double NextLocalUse = 0.0;

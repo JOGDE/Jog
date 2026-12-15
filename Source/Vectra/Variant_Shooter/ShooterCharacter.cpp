@@ -4,6 +4,7 @@
 #include "ShooterCharacter.h"
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraRaidTypes.h"
+#include "Combat/VectraShieldTypes.h"
 #include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
@@ -306,6 +307,17 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 			Die();
 		}
 		return Damage;
+	}
+
+	// the shield on your chest piece soaks it up first; only the overflow reaches health
+	if (WearInventory && MaxHP > 0.0f)
+	{
+		const float HPScale = MaxHP / 100.0f;
+		Damage = VectraShields::AbsorbDamage(WearInventory, Damage / HPScale) * HPScale;
+		if (Damage <= 0.0f)
+		{
+			return 0.0f;
+		}
 	}
 
 	// Reduce HP
@@ -2303,15 +2315,18 @@ void AShooterCharacter::ServerEquipArmor_Implementation(int32 Index)
 		return;
 	}
 
-	// swap with whatever is already worn there
-	FVectraItemStack Worn = WearInventory->GetSlot(Armor->WearSlot);
+	// swap with whatever is already worn there. Armor doesn't stack, so the two pieces just trade
+	// places, and each keeps its own Loaded value (a chest piece's shield charge stays with it)
+	const FVectraItemStack Worn = WearInventory->GetSlot(Armor->WearSlot);
 	FVectraItemStack One(Stack.ItemId, 1);
+	One.Loaded = Stack.Loaded;
 	WearInventory->SetSlot(Armor->WearSlot, One);
 
 	Stack.Quantity -= 1;
 	if (Stack.Quantity <= 0)
 	{
-		Stack.Clear();
+		Inventory->SetSlot(Index, Worn.IsEmpty() ? FVectraItemStack() : Worn);
+		return;
 	}
 	Inventory->SetSlot(Index, Stack);
 
@@ -2335,6 +2350,16 @@ void AShooterCharacter::ServerUnequipArmor_Implementation(int32 WearIndex)
 	const FVectraItemStack Worn = WearInventory->GetSlot(WearIndex);
 	if (Worn.IsEmpty())
 	{
+		return;
+	}
+
+	// single pieces move as they are, so a chest piece keeps its shield charge
+	if (Worn.Quantity == 1)
+	{
+		if (!UVectraInventoryComponent::TransferSlot(WearInventory, WearIndex, Inventory))
+		{
+			ClientNotice(TEXT("Inventory full"));
+		}
 		return;
 	}
 
