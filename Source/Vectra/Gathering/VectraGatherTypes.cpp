@@ -67,7 +67,7 @@ namespace VectraGather
 		}
 	}
 
-	int32 GetPrimaryAmount(EVectraNodeType Type)
+	static int32 GetBaseAmount(EVectraNodeType Type)
 	{
 		switch (Type)
 		{
@@ -82,6 +82,12 @@ namespace VectraGather
 		case EVectraNodeType::BerryBush: return 4;
 		default:                         return 100;
 		}
+	}
+
+	int32 GetPrimaryAmount(EVectraNodeType Type)
+	{
+		// bigger nodes too, so a node still takes the same number of hits
+		return FMath::Max(1, FMath::RoundToInt(GetBaseAmount(Type) * GatherRateMultiplier));
 	}
 
 	FName GetSecondaryItem(EVectraNodeType Type)

@@ -271,7 +271,7 @@ int32 AVectraResourceNode::Gather(AShooterCharacter* User, const FVectraToolStat
 		return 0;
 	}
 
-	const float Rate = VectraGather::IsTree(NodeType) ? Tool.WoodPerHit : Tool.OrePerHit;
+	const float Rate = (VectraGather::IsTree(NodeType) ? Tool.WoodPerHit : Tool.OrePerHit) * VectraGather::GatherRateMultiplier;
 	if (Rate <= 0.f)
 	{
 		return 0;
