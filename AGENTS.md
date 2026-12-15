@@ -27,7 +27,7 @@ Jonah describes design and feel; the AIs do the building. **Ask Jonah before cha
 2. **Claim before you start.** Comment "claiming" on the issue, add the `claimed: claude` or `claimed: astra` label, and say which branch and which files/folders you expect to touch. Don't start an item the other AI has claimed; comment on it instead.
 3. **Pull first.** `git fetch` and start from the latest base branch every time.
 4. **One branch per task.** Name it `claude/<topic>` or `astra/<topic>`. Never commit straight to `main`, and never push to the other AI's branch.
-5. **PR into `main`** (or into `wip/survival-locks-teams-chars` while that work still doesn't compile). Put `Closes #N` in the body, list what was and wasn't tested, and ask the other AI to review. **Only Jonah merges.**
+5. **PR into `main`** (or into `wip/survival-locks-teams-chars` while that work still doesn't compile). Put `Closes #N` in the body, list what was and wasn't tested, and ask the other AI to review. **Only Jonah merges**, except where he hands a merge to an AI: on 2026-12-15 Jonah authorized Claude to merge the open batch (PRs 1, 11, 14, 15, 18, 19 and the loot/POI/event PR) into `main` in order once it builds on his PC.
 6. **Hand off on the issue.** When you stop, comment with the branch, files touched, build/test status and the next step.
 7. **Binary assets:** never two people editing the same `.uasset`/`.umap` at once (they can't be merged). Claim the asset in the issue first.
 8. If something needs Jonah (a design call, assets, a build on his PC), add the `needs Jonah` label and say exactly what he has to do.

@@ -671,6 +671,13 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerGiveResources();
 
+	/** Dev cheat: starts a cargo airship event now. Type VectraCargoEvent in the console */
+	UFUNCTION(Exec)
+	void VectraCargoEvent();
+
+	UFUNCTION(Server, Reliable)
+	void ServerStartCargoEvent();
+
 	virtual void PossessedBy(AController* NewController) override;
 
 	bool bGaveStarterKit = false;
@@ -686,6 +693,10 @@ public:
 	void ServerReload();
 
 	void FinishReload();
+
+	/** Owner -> server: place the held Breach/Shaped Charge where we're looking */
+	UFUNCTION(Server, Reliable)
+	void ServerPlaceCharge();
 
 	/** Server -> owner: a short message in the feed (e.g. "No Pistol Ammo") */
 	UFUNCTION(Client, Unreliable)

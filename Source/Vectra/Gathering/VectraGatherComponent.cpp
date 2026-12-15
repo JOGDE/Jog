@@ -4,6 +4,7 @@
 #include "Gathering/VectraGatherTypes.h"
 #include "Gathering/VectraResourceNode.h"
 #include "Building/VectraBuildingPiece.h"
+#include "Inventory/VectraLootContainer.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -114,7 +115,8 @@ void UVectraGatherComponent::ServerSwing_Implementation()
 	{
 		Node->Gather(Character, *Tool, Hit.ImpactPoint);
 	}
-	else if (Cast<ACharacter>(Target) || Cast<AVectraBuildingPiece>(Target))
+	else if (Cast<ACharacter>(Target) || Cast<AVectraBuildingPiece>(Target) ||
+		(Cast<AVectraLootContainer>(Target) && Cast<AVectraLootContainer>(Target)->ContainerType == EVectraContainerType::Barrel))
 	{
 		UGameplayStatics::ApplyDamage(Target, Tool->Damage, Character->GetController(), Character, nullptr);
 	}

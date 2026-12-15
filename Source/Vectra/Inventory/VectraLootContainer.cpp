@@ -7,6 +7,10 @@
 #include "Engine/StaticMesh.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Net/UnrealNetwork.h"
+#include "Inventory/VectraLootTables.h"
+#include "Inventory/VectraWorldItem.h"
+#include "GameFramework/GameStateBase.h"
+#include "Engine/World.h"
 #include "ShooterCharacter.h"
 
 AVectraLootContainer::AVectraLootContainer()
@@ -39,6 +43,9 @@ AVectraLootContainer::AVectraLootContainer()
 		Mesh->SetMaterial(0, ShapeMaterial.Object);
 	}
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	CylinderMesh = CylinderFinder.Succeeded() ? CylinderFinder.Object : nullptr;
+
 	Inventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("Inventory"));
 }
 
@@ -48,6 +55,7 @@ void AVectraLootContainer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 
 	DOREPLIFETIME(AVectraLootContainer, ContainerType);
 	DOREPLIFETIME(AVectraLootContainer, OwnerName);
+	DOREPLIFETIME(AVectraLootContainer, UnlockServerTime);
 }
 
 void AVectraLootContainer::BeginPlay()
@@ -57,6 +65,11 @@ void AVectraLootContainer::BeginPlay()
 	{
 	case EVectraContainerType::DeathBag:      Inventory->NumSlots = 42; break;   // backpack + hotbar + 3 worn
 	case EVectraContainerType::MilitaryCrate: Inventory->NumSlots = 12; break;
+	case EVectraContainerType::EliteCrate:    Inventory->NumSlots = 12; break;
+	case EVectraContainerType::LockedCrate:   Inventory->NumSlots = 18; break;
+	case EVectraContainerType::Barrel:        Inventory->NumSlots = 6; break;
+	case EVectraContainerType::FoodCrate:     Inventory->NumSlots = 6; break;
+	case EVectraContainerType::MedCrate:      Inventory->NumSlots = 6; break;
 	case EVectraContainerType::Furnace:       Inventory->NumSlots = 6; bDestroyWhenEmpty = false; break;
 	case EVectraContainerType::Storage:       bDestroyWhenEmpty = false; break;   // size set by the box itself
 	default:                                  Inventory->NumSlots = 12; break;
@@ -102,6 +115,35 @@ void AVectraLootContainer::ApplyLook()
 		Color = FLinearColor(0.10f, 0.25f, 0.60f); // blue bag
 		break;
 
+	case EVectraContainerType::Barrel:
+		if (CylinderMesh)
+		{
+			Mesh->SetStaticMesh(CylinderMesh);
+		}
+		Scale = FVector(0.6f, 0.6f, 0.9f);
+		Color = FLinearColor(0.45f, 0.18f, 0.08f); // rusty oil drum
+		break;
+
+	case EVectraContainerType::EliteCrate:
+		Scale = FVector(1.2f, 0.75f, 0.6f);
+		Color = FLinearColor(0.10f, 0.10f, 0.12f); // black with...
+		break;
+
+	case EVectraContainerType::LockedCrate:
+		Scale = FVector(1.6f, 1.0f, 0.8f);
+		Color = FLinearColor(0.70f, 0.35f, 0.05f); // airship orange
+		break;
+
+	case EVectraContainerType::FoodCrate:
+		Scale = FVector(0.6f, 0.45f, 0.4f);
+		Color = FLinearColor(0.55f, 0.50f, 0.20f); // ration yellow
+		break;
+
+	case EVectraContainerType::MedCrate:
+		Scale = FVector(0.6f, 0.45f, 0.4f);
+		Color = FLinearColor(0.80f, 0.80f, 0.80f); // white med box
+		break;
+
 	default:
 		break;
 	}
@@ -116,54 +158,45 @@ void AVectraLootContainer::ApplyLook()
 	}
 }
 
-void AVectraLootContainer::ApplyDefaultLootTable()
+FName AVectraLootContainer::GetLootTableId() const
 {
-	if (LootTable.Num() > 0)
+	if (!LootTableId.IsNone())
 	{
-		return;
+		return LootTableId;
 	}
 
-	if (ContainerType == EVectraContainerType::MilitaryCrate)
+	switch (ContainerType)
 	{
-		LootTable = {
-			FVectraLootEntry(TEXT("rifle"),            1,  1, 0.12f),
-			FVectraLootEntry(TEXT("pistol"),           1,  1, 0.25f),
-			FVectraLootEntry(TEXT("rifle_ammo"),      20, 60, 0.8f),
-			FVectraLootEntry(TEXT("pistol_ammo"),     20, 40, 0.5f),
-			FVectraLootEntry(TEXT("gears"),            1,  3, 0.6f),
-			FVectraLootEntry(TEXT("metal_pipe"),       1,  3, 0.6f),
-			FVectraLootEntry(TEXT("tech_trash"),       1,  2, 0.4f),
-			FVectraLootEntry(TEXT("medical_syringe"),  1,  2, 0.5f),
-			FVectraLootEntry(TEXT("scrap"),           10, 25, 1.0f),
-			FVectraLootEntry(TEXT("hq_metal"),         5, 15, 0.5f),
-			FVectraLootEntry(TEXT("hatchet"),          1,  1, 0.2f),
-			FVectraLootEntry(TEXT("grenade_40mm"),     1,  3, 0.15f),
-			FVectraLootEntry(TEXT("pickaxe"),          1,  1, 0.2f),
-			FVectraLootEntry(TEXT("metal_fragments"), 50,150, 0.6f),
-		};
+	case EVectraContainerType::Barrel:        return TEXT("barrel");
+	case EVectraContainerType::MilitaryCrate: return TEXT("military");
+	case EVectraContainerType::EliteCrate:    return TEXT("elite");
+	case EVectraContainerType::LockedCrate:   return TEXT("cargo");
+	case EVectraContainerType::FoodCrate:     return TEXT("food_crate");
+	case EVectraContainerType::MedCrate:      return TEXT("med_crate");
+	default:                                  return TEXT("crate");
 	}
-	else
-	{
-		LootTable = {
-			FVectraLootEntry(TEXT("wood"),            50, 200, 0.5f),
-			FVectraLootEntry(TEXT("stone"),           50, 200, 0.5f),
-			FVectraLootEntry(TEXT("metal_fragments"), 20,  75, 0.5f),
-			FVectraLootEntry(TEXT("cloth"),            5,  20, 0.6f),
-			FVectraLootEntry(TEXT("rope"),             1,   2, 0.3f),
-			FVectraLootEntry(TEXT("pistol"),           1,   1, 0.05f),
-			FVectraLootEntry(TEXT("pistol_ammo"),     10,  24, 0.35f),
-			FVectraLootEntry(TEXT("bandage"),          1,   2, 0.4f),
-			FVectraLootEntry(TEXT("scrap"),            2,   8, 0.9f),
-			FVectraLootEntry(TEXT("stone_hatchet"),    1,   1, 0.25f),
-			FVectraLootEntry(TEXT("stone_pickaxe"),    1,   1, 0.25f),
-			FVectraLootEntry(TEXT("hatchet"),          1,   1, 0.06f),
-			FVectraLootEntry(TEXT("pickaxe"),          1,   1, 0.06f),
-		};
-	}
+}
+
+void AVectraLootContainer::ApplyDefaultLootTable()
+{
+	// the default tables now live in Inventory/VectraLootTables.cpp (see RollLoot);
+	// LootTable is only for hand-made crates placed in a level
 }
 
 void AVectraLootContainer::RollLoot()
 {
+	if (LootTable.Num() == 0)
+	{
+		TArray<FVectraItemStack> Stacks;
+		VectraLoot::Roll(GetLootTableId(), Stacks);
+		for (const FVectraItemStack& Stack : Stacks)
+		{
+			Inventory->AddItem(Stack.ItemId, Stack.Quantity);
+		}
+		bWasFilled = true;
+		return;
+	}
+
 	for (const FVectraLootEntry& Entry : LootTable)
 	{
 		if (FMath::FRand() <= Entry.Chance)
@@ -235,6 +268,21 @@ FText AVectraLootContainer::GetContainerTitle() const
 	case EVectraContainerType::MilitaryCrate:
 		return FText::FromString(TEXT("Military Crate"));
 
+	case EVectraContainerType::EliteCrate:
+		return FText::FromString(TEXT("Vault Crate"));
+
+	case EVectraContainerType::LockedCrate:
+		return FText::FromString(TEXT("Cargo Crate"));
+
+	case EVectraContainerType::Barrel:
+		return FText::FromString(TEXT("Barrel"));
+
+	case EVectraContainerType::FoodCrate:
+		return FText::FromString(TEXT("Food Crate"));
+
+	case EVectraContainerType::MedCrate:
+		return FText::FromString(TEXT("Medical Crate"));
+
 	case EVectraContainerType::DeathBag:
 		return OwnerName.IsEmpty()
 			? FText::FromString(TEXT("Loot Bag"))
@@ -247,13 +295,111 @@ FText AVectraLootContainer::GetContainerTitle() const
 
 FText AVectraLootContainer::GetInteractPrompt() const
 {
+	if (ContainerType == EVectraContainerType::Barrel)
+	{
+		return FText::FromString(TEXT("Barrel: hit it to break it open"));
+	}
+
+	if (IsLocked())
+	{
+		const int32 Secs = FMath::CeilToInt(GetLockSecondsLeft());
+		return FText::FromString(FString::Printf(TEXT("Cargo Crate: unlocks in %d:%02d"), Secs / 60, Secs % 60));
+	}
+
 	return FText::FromString(FString::Printf(TEXT("[E] Open %s"), *GetContainerTitle().ToString()));
 }
 
 void AVectraLootContainer::OnInteract(AShooterCharacter* User)
 {
-	if (User)
+	if (!User || ContainerType == EVectraContainerType::Barrel)
 	{
-		User->StartLooting(this);
+		return;
 	}
+
+	if (IsLocked())
+	{
+		const int32 Secs = FMath::CeilToInt(GetLockSecondsLeft());
+		User->ClientNotice(FString::Printf(TEXT("Locked: opens in %d:%02d"), Secs / 60, Secs % 60));
+		return;
+	}
+
+	User->StartLooting(this);
+}
+
+void AVectraLootContainer::LockFor(float Seconds)
+{
+	if (!HasAuthority() || !GetWorld())
+	{
+		return;
+	}
+
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const float Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	UnlockServerTime = Seconds > 0.f ? Now + Seconds : 0.f;
+	ForceNetUpdate();
+}
+
+float AVectraLootContainer::GetLockSecondsLeft() const
+{
+	if (UnlockServerTime <= 0.f || !GetWorld())
+	{
+		return 0.f;
+	}
+
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const float Now = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	return FMath::Max(0.f, UnlockServerTime - Now);
+}
+
+bool AVectraLootContainer::IsLocked() const
+{
+	return GetLockSecondsLeft() > 0.f;
+}
+
+float AVectraLootContainer::TakeDamage(float Damage, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (!HasAuthority() || ContainerType != EVectraContainerType::Barrel || BarrelHealth <= 0.f)
+	{
+		return 0.f;
+	}
+
+	BarrelHealth -= Damage;
+	if (BarrelHealth <= 0.f)
+	{
+		BreakOpen();
+	}
+	return Damage;
+}
+
+void AVectraLootContainer::BreakOpen()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	int32 Index = 0;
+	for (const FVectraItemStack& Stack : Inventory->GetSlots())
+	{
+		if (Stack.IsEmpty())
+		{
+			continue;
+		}
+
+		// spread the drops in a little ring so they don't all sit in one spot
+		const float Angle = Index++ * 1.3f;
+		const FVector Location = GetActorLocation() + FVector(FMath::Cos(Angle) * 45.f, FMath::Sin(Angle) * 45.f, 30.f);
+		if (AVectraWorldItem* Dropped = World->SpawnActor<AVectraWorldItem>(AVectraWorldItem::StaticClass(), Location, FRotator::ZeroRotator, Params))
+		{
+			Dropped->SetStack(Stack);
+		}
+	}
+
+	// emptied barrels count as looted, so the game mode respawns one later
+	bWasFilled = false;
+	Destroy();
 }

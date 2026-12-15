@@ -7,6 +7,8 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/VectraVault.h"
+#include "Engine/World.h"
 
 AVectraPOIMarker::AVectraPOIMarker()
 {
@@ -70,6 +72,111 @@ int32 AVectraPOIMarker::GetMilitaryCrateCount() const
 	}
 }
 
+int32 AVectraPOIMarker::GetEliteCrateCount() const
+{
+	// the volcano has a couple of vault-grade crates out in the open (on top of its vaults)
+	return Tier >= 3 ? 2 : 0;
+}
+
+int32 AVectraPOIMarker::GetBarrelCount() const
+{
+	if (BarrelCount >= 0)
+	{
+		return BarrelCount;
+	}
+
+	switch (Tier)
+	{
+	case 3:  return 10;
+	case 2:  return 8;
+	default: return 5;
+	}
+}
+
+int32 AVectraPOIMarker::GetFoodCrateCount() const
+{
+	return Tier >= 3 ? 0 : 1;
+}
+
+int32 AVectraPOIMarker::GetMedCrateCount() const
+{
+	return Tier >= 2 ? 1 : 0;
+}
+
+void AVectraPOIMarker::GetVaultSpots(TArray<FVectraVaultSpot>& OutSpots) const
+{
+	OutSpots.Reset();
+	if (!bSpawnVaults)
+	{
+		return;
+	}
+
+	if (Tier >= 3)
+	{
+		// Mk2 vault on the crater floor between two towers, facing the foundry
+		FVectraVaultSpot Outer;
+		Outer.Location = FVector(2300.f, 0.f, 0.f);
+		Outer.Yaw = 180.f;
+		Outer.ChipTier = 2;
+		OutSpots.Add(Outer);
+
+		// Mk3 core on the foundry's upper roof (reached by the ramp), next to the smokestack
+		FVectraVaultSpot Core;
+		Core.Location = FVector(420.f, 0.f, 1400.f);
+		Core.Yaw = 0.f;
+		Core.ChipTier = 3;
+		OutSpots.Add(Core);
+	}
+	else if (Tier == 2)
+	{
+		// between two of the building pairs, facing the lookout tower
+		FVectraVaultSpot Vault;
+		const float Yaw = 60.f;
+		Vault.Location = FRotator(0.f, Yaw, 0.f).Vector() * GetRadiusCm() * 0.6f;
+		Vault.Yaw = Yaw + 180.f;
+		Vault.ChipTier = 1;
+		OutSpots.Add(Vault);
+	}
+}
+
+void AVectraPOIMarker::SpawnVaults()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	TArray<FVectraVaultSpot> Spots;
+	GetVaultSpots(Spots);
+
+	for (const FVectraVaultSpot& Spot : Spots)
+	{
+		FVector Location = GetActorTransform().TransformPosition(Spot.Location);
+
+		// floor-level vaults sit on whatever ground is under them
+		if (Spot.Location.Z <= 1.f)
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraVaultGround), false, this);
+			if (World->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 3000.f), Location - FVector(0.f, 0.f, 3000.f), ECC_WorldStatic, Params))
+			{
+				Location = Hit.ImpactPoint;
+			}
+		}
+
+		const FTransform Transform(FRotator(0.f, GetActorRotation().Yaw + Spot.Yaw, 0.f), Location);
+		AVectraVault* Vault = World->SpawnActorDeferred<AVectraVault>(AVectraVault::StaticClass(), Transform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (Vault)
+		{
+			Vault->ChipTier = Spot.ChipTier;
+			Vault->VaultName = FString::Printf(TEXT("%s Vault"), *POIName);
+			Vault->FinishSpawning(Transform);
+			SpawnedVaults.Add(Vault);
+		}
+	}
+}
+
 void AVectraPOIMarker::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -82,6 +189,11 @@ void AVectraPOIMarker::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyColor();
+
+	if (HasAuthority() && GetWorld() && GetWorld()->IsGameWorld())
+	{
+		SpawnVaults();
+	}
 }
 
 void AVectraPOIMarker::ApplyColor()
@@ -177,11 +289,17 @@ void AVectraPOIMarker::BuildBlockout()
 			AddBox((From + To) * 0.5f + FVector(0.f, 0.f, DeckHeight - 15.f), FVector((From - To).Size(), 250.f, 30.f), Yaw);
 		}
 
-		// low walls around the crater floor for cover
+		// low walls around the crater floor for cover (kept off the vault's spot)
+		TArray<FVectraVaultSpot> Vaults;
+		GetVaultSpots(Vaults);
 		for (int32 i = 0; i < 10; ++i)
 		{
 			const float Yaw = Rand.FRandRange(0.f, 360.f);
 			const FVector Pos = FRotator(0.f, Yaw, 0.f).Vector() * Rand.FRandRange(1800.f, R * 0.85f);
+			if (Vaults.ContainsByPredicate([&Pos](const FVectraVaultSpot& V) { return FVector::Dist2D(V.Location, Pos) < 800.f; }))
+			{
+				continue;
+			}
 			AddBox(Pos + FVector(0.f, 0.f, 60.f), FVector(Rand.FRandRange(300.f, 700.f), 60.f, 120.f), Rand.FRandRange(0.f, 180.f));
 		}
 		return;
@@ -207,11 +325,17 @@ void AVectraPOIMarker::BuildBlockout()
 		// lookout tower in the middle with a ramp
 		AddBuilding(Rand, FVector::ZeroVector, 500.f, 500.f, 1400.f, Rand.FRandRange(0.f, 360.f));
 
-		// shipping containers for cover
+		// shipping containers for cover (kept off the vault's spot)
+		TArray<FVectraVaultSpot> Vaults;
+		GetVaultSpots(Vaults);
 		for (int32 i = 0; i < 8; ++i)
 		{
 			const float Yaw = Rand.FRandRange(0.f, 360.f);
 			const FVector Pos = FRotator(0.f, Yaw, 0.f).Vector() * Rand.FRandRange(R * 0.15f, R * 0.85f);
+			if (Vaults.ContainsByPredicate([&Pos](const FVectraVaultSpot& V) { return FVector::Dist2D(V.Location, Pos) < 900.f; }))
+			{
+				continue;
+			}
 			AddBox(Pos + FVector(0.f, 0.f, 130.f), FVector(600.f, 240.f, 260.f), Rand.FRandRange(0.f, 180.f));
 		}
 		return;

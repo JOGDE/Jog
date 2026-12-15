@@ -72,6 +72,17 @@ const FVectraGunStats* VectraGuns::Find(FName Item)
 		// grenade launcher
 		Gun(TEXT("grenade_launcher"), 6, 0.9f, false, 0.f, 3.0f, 1.f, 1,
 			{ V(0.0f, 2.5f) }),
+
+		// junk scattergun: crude two-shot, 8 pellets in a wide fixed ring, slow reload
+		Gun(TEXT("junk_scattergun"), 2, 0.6f, false, 13.f, 3.8f, 1.f, 1,
+			{ V(-0.20f, 3.4f) }, 8, 5.5f),
+
+		// Ember LMG (loot only): big drum, heavy start that settles into a slow drift right
+		Gun(TEXT("ember_lmg"), 60, 0.11f, true, 42.f, 4.5f, 1.f, 12,
+			{ V( 0.00f, 0.70f), V( 0.02f, 0.75f), V( 0.04f, 0.70f), V( 0.06f, 0.60f), V( 0.08f, 0.50f), V( 0.10f, 0.42f),
+			  V( 0.12f, 0.35f), V( 0.14f, 0.30f), V( 0.15f, 0.26f), V( 0.15f, 0.24f), V( 0.14f, 0.22f), V( 0.12f, 0.22f),
+			  V( 0.08f, 0.20f), V( 0.04f, 0.20f), V( 0.00f, 0.20f), V(-0.04f, 0.20f), V(-0.06f, 0.18f), V(-0.06f, 0.18f),
+			  V(-0.04f, 0.18f), V( 0.00f, 0.18f), V( 0.04f, 0.18f), V( 0.08f, 0.18f), V( 0.10f, 0.18f), V( 0.10f, 0.18f) }),
 	};
 
 	for (const FVectraGunStats& S : Table)
@@ -127,6 +138,8 @@ const FVectraArmorStats* VectraArmor::Find(FName Item)
 		A(TEXT("metal_chestplate"), 1, 0.35f, 0.35f, 0.15f, false),
 		A(TEXT("hide_pants"),       2, 0.05f, 0.10f, 0.05f, false),
 		A(TEXT("road_sign_kilt"),   2, 0.12f, 0.15f, 0.08f, false),
+		A(TEXT("obsidian_helm"),    0, 0.35f, 0.35f, 0.20f, false),
+		A(TEXT("ferro_greaves"),    2, 0.20f, 0.20f, 0.12f, false),
 	};
 
 	for (const FVectraArmorStats& S : Table)

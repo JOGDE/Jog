@@ -25,13 +25,13 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Movement/` | `UVectraMovementComponent`: Apex-style sprint, slide, slide-jump, mantle; walkable 48°, step 50 |
 | `Variant_Shooter/` | Player character (`AShooterCharacter`), controller, game mode, weapons and projectiles (from the UE template, heavily extended) |
 | `Variant_Shooter/Weapons/` | `AShooterWeapon` (patterned recoil, inventory ammo, reload), projectiles |
-| `Inventory/` | Items, `UVectraInventoryComponent` (36 slots, hotbar = 0-5), loot containers, interact interface |
+| `Inventory/` | Items, `UVectraInventoryComponent` (36 slots, hotbar = 0-5), loot containers (crates, barrels, locked cargo crates), tiered loot tables (`VectraLootTables`), interact interface. Roster: `Docs/ITEMS.md` |
 | `Building/` | Rust-style building: pieces, snapping, stability, tool cupboard privilege, build/hammer component |
 | `Gathering/` | Tools, resource nodes (trees, ores, hemp) spawned per biome from `WorldGen/Vectra_BiomeGrid.txt` |
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
 | `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts |
-| `Combat/` | Gun stats + recoil patterns, armor, the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
-| `World/` | POI markers, `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
+| `Combat/` | Gun stats + recoil patterns, armor, raiding charges (`AVectraCharge`), the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
+| `World/` | POI markers + access-chip vaults (`AVectraVault`), server events (`AVectraEventManager`, `AVectraCargoAirship`), `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
 
 ## World generation
 
@@ -60,6 +60,13 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - New map each wipe: wipes cycle through `WipeMaps` (`Lvl_Vectra`, `_W2`, `_W3`). W2/W3 are the island rotated 120°/240° around the volcano, made in the editor with `Tools/WorldGen/vectra_make_wipe_maps.py`; their biome grids come from `Tools/WorldGen/vectra_rotate_grid.py`. Maps that don't exist yet are skipped
 - Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
+
+**Written, not compiled yet (loot/POI/event PR on `claude/project-thread-w005xx`)**
+- Original item roster (`Docs/ITEMS.md`): Vectra names for everything, Junk Scattergun, Ember LMG, Obsidian Helm, Ferro Greaves, Trauma Kit, Field Ration, new components, access chips
+- Tiered loot tables: barrel, supply, food, med, military, vault, cargo; breakable barrels at outposts and in the wild
+- Access-chip vaults at tier 2 outposts and the volcano (Mk1/Mk2/Mk3)
+- Breach Charge and Shaped Charge (raiding)
+- Cargo airship event every 2 hours (`DefaultGame.ini`), `VectraCargoEvent` console command to test
 
 **Still to do**
 - Compile + 2-player test of all of the above
