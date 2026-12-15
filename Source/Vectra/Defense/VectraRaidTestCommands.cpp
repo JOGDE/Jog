@@ -6,6 +6,8 @@
 //   Vectra.LoadSentry [gun item, default buzzsaw_45]
 //       Fills the nearest Sentinel Auto-Sentry (15 m) with that gun and 128 of its ammo, and checks that
 //       rifle ammo is refused when the gun is an SMG.
+//   Vectra.GiveItem <item id> [count, default 1]
+//       Puts any item in your backpack (e.g. drop_signal, apex_47), for testing things that are hard to loot.
 //   Vectra.DefenseTargetsEveryone 0/1 (console variable)
 //       1 = sentries and traps treat everyone (you too) as an enemy, for solo testing.
 
@@ -180,5 +182,29 @@ namespace VectraRaidTest
 			Say(Pawn, FString::Printf(TEXT("Sentry load: gun %s, ammo %s, wrong ammo refused %s, wood refused %s. Set Vectra.DefenseTargetsEveryone 1 to let it shoot you"),
 				bGun ? TEXT("OK") : TEXT("FAILED"), bAmmo ? TEXT("OK") : TEXT("FAILED"),
 				bWrongRefused ? TEXT("OK") : TEXT("FAILED"), bJunkRefused ? TEXT("OK") : TEXT("FAILED")));
+		}));
+
+	FAutoConsoleCommandWithWorldAndArgs GiveItemCommand(
+		TEXT("Vectra.GiveItem"),
+		TEXT("Server: put an item in your backpack. Args: <item id> [count]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AShooterCharacter* Pawn = GetHostPawn(World);
+			UVectraInventoryComponent* Mine = Pawn ? Pawn->GetInventory() : nullptr;
+			if (!Mine || Args.Num() < 1)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[RaidTest] Vectra.GiveItem <item id> [count] needs a spawned player on the server"));
+				return;
+			}
+
+			const FName Item(*Args[0]);
+			if (!VectraItems::Find(Item))
+			{
+				Say(Pawn, FString::Printf(TEXT("%s isn't an item"), *Item.ToString()));
+				return;
+			}
+			const int32 Count = Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1;
+			const int32 Left = Mine->AddItem(Item, Count);
+			Say(Pawn, FString::Printf(TEXT("Gave %d %s%s"), Count - Left, *VectraItems::GetDisplayName(Item).ToString(), Left > 0 ? TEXT(" (backpack full)") : TEXT("")));
 		}));
 }
