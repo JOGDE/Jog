@@ -1,6 +1,7 @@
 // Vectra - things abilities put into the world: jump pad, drones, smoke, shield wall, barricades
 
 #include "Combat/VectraAbilityActor.h"
+#include "Combat/VectraCharge.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Crafting/VectraPropKit.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -299,8 +300,7 @@ float AVectraAbilityActor::TakeDamage(float Damage, FDamageEvent const& DamageEv
 		return 0.f;
 	}
 
-	const AShooterProjectile* Projectile = Cast<AShooterProjectile>(DamageCauser);
-	const bool bExplosive = Projectile && Projectile->IsExplosive();
+	const bool bExplosive = VectraDamage::IsExplosive(DamageCauser);
 
 	// the Ferro Wall is solid metal: bullets barely dent it
 	float Scale = 1.f;

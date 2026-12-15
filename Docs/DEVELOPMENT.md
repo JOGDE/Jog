@@ -26,15 +26,15 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Movement/` | `UVectraMovementComponent`: Apex-style sprint, slide, slide-jump, mantle; walkable 48°, step 50 |
 | `Variant_Shooter/` | Player character (`AShooterCharacter`), controller, game mode, weapons and projectiles (from the UE template, heavily extended) |
 | `Variant_Shooter/Weapons/` | `AShooterWeapon` (patterned recoil, inventory ammo, reload), projectiles |
-| `Inventory/` | Items, `UVectraInventoryComponent` (36 slots, hotbar = 0-5), loot containers, interact interface |
+| `Inventory/` | Items, `UVectraInventoryComponent` (36 slots, hotbar = 0-5), loot containers (crates, barrels, locked cargo crates), tiered loot tables (`VectraLootTables`), interact interface. Roster: `Docs/ITEMS.md` |
 | `Building/` | Rust-style building: pieces, snapping, stability, tool cupboard privilege, build/hammer component |
 | `Gathering/` | Tools, resource nodes (trees, ores, hemp) spawned per biome from `WorldGen/Vectra_BiomeGrid.txt` |
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
 | `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts, Esc menu. Main menu (`SVectraMainMenu`) |
-| `Combat/` | Gun stats + recoil patterns, armor, the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
+| `Combat/` | Gun stats + recoil patterns, armor, raiding charges (`AVectraCharge`), the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
 | `Menu/` | Main menu: `AVectraMenuGameMode` / controller, `UVectraServerBrowserSubsystem` (find / join / host / advertise via online sessions), `UVectraProfileSubsystem` (local coins, owned + equipped skins, name, mouse), `UVectraPartySubsystem` (Steam friends, party = Steam lobby, follow the leader, `?Party=` login option) |
 | `Cosmetics/` | Skin catalog (`FVectraSkinRow` data table + placeholder list), `UVectraCosmeticsComponent` (wears the skin, replicated) |
-| `World/` | POI markers, `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
+| `World/` | POI markers + access-chip vaults (`AVectraVault`), server events (`AVectraEventManager`, `AVectraCargoAirship`), `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
 
 ## World generation
 
@@ -65,6 +65,13 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Compass strip at the top of the HUD (degrees, north = top of the map = world -Y) and a map on M (`UI/SVectraMapPanel`): biomes from the map's biome grid, A-H/1-8 squares, outposts, you and visible teammates. Left click pings, right click marks the team base (one per team), click a ping to remove it. Pings are shared with your team (owner-only replication), show on the compass with distance, and are saved
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
 - Main menu (`Lvl_MainMenu`, made with `Tools/Menu/vectra_make_menu_map.py`): Play = server browser (Steam internet list, LAN in the editor, direct connect, played before, host a game), party (Steam friends: invite, follow the leader, auto-team on the server), skin shop, settings (name, mouse sensitivity, video), quit. Esc (F10 in the editor) in game: resume / leave server / quit. Skins per character bought with coins earned by playing (25 per 10 min, 150 per wipe played an hour; `VectraGiveCoins` dev command); saved on the player's PC for now
+
+**Written, not compiled yet (loot/POI/event PR on `claude/project-thread-w005xx`)**
+- Original item roster (`Docs/ITEMS.md`): Vectra names for everything, Junk Scattergun, Ember LMG, Obsidian Helm, Ferro Greaves, Trauma Kit, Field Ration, new components, access chips
+- Tiered loot tables: barrel, supply, food, med, military, vault, cargo; breakable barrels at outposts and in the wild
+- Access-chip vaults at tier 2 outposts and the volcano (Mk1/Mk2/Mk3)
+- Breach Charge and Shaped Charge (raiding)
+- Cargo airship event every 2 hours (`DefaultGame.ini`), `VectraCargoEvent` console command to test
 
 **Still to do**
 - Compile + 2-player test of all of the above

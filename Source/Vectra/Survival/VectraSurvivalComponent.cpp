@@ -40,8 +40,10 @@ const FVectraConsumable* UVectraSurvivalComponent::GetConsumable(FName Item)
 		//  item                 instant  over  secs  cal   water  cooldown
 		C(TEXT("bandage"),          5.f, 10.f, 4.f,   0.f,   0.f,  2.0f),
 		C(TEXT("medical_syringe"), 15.f, 20.f, 5.f,   0.f,   0.f,  2.5f),
+		C(TEXT("trauma_kit"),      30.f, 40.f, 8.f,   0.f,   0.f,  5.0f),
 		C(TEXT("can_of_beans"),     0.f,  5.f, 5.f, 150.f,  15.f,  1.5f),
 		C(TEXT("granola_bar"),      0.f,  3.f, 3.f,  80.f,   0.f,  1.0f),
+		C(TEXT("field_ration"),     0.f,  8.f, 6.f, 300.f,  40.f,  2.0f),
 		C(TEXT("water_bottle"),     0.f,  0.f, 0.f,   0.f, 120.f,  1.0f),
 		C(TEXT("berries"),          0.f,  2.f, 2.f,  20.f,   6.f,  0.6f),
 		C(TEXT("cactus_flesh"),     0.f,  2.f, 2.f,  30.f,  20.f,  0.8f),

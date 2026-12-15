@@ -2,6 +2,9 @@
 // Vectra: multiplayer weapons/health and smooth patterned recoil.
 
 #include "ShooterCharacter.h"
+#include "Combat/VectraCharge.h"
+#include "World/VectraEventManager.h"
+#include "World/VectraCargoAirship.h"
 #include "ShooterWeapon.h"
 #include "Vectra.h"
 #include "EnhancedInputComponent.h"
@@ -438,6 +441,12 @@ void AShooterCharacter::DoStartFiring()
 
 	// bandages, syringes, food and water
 	if (SurvivalComponent && SurvivalComponent->HandlePrimary())
+	{
+		return;
+	}
+
+	// breach and shaped charges: stick it where we're looking
+	if (AVectraCharge::HandlePrimary(this))
 	{
 		return;
 	}
@@ -1694,6 +1703,11 @@ void AShooterCharacter::OnWeaponEmpty(AShooterWeapon* Weapon)
 	}
 }
 
+void AShooterCharacter::ServerPlaceCharge_Implementation()
+{
+	AVectraCharge::ServerPlace(this);
+}
+
 void AShooterCharacter::ClientNotice_Implementation(const FString& Message)
 {
 	FGatherFeedEntry Entry;
@@ -1732,6 +1746,22 @@ void AShooterCharacter::VectraGiveResources()
 	ServerGiveResources();
 }
 
+void AShooterCharacter::VectraCargoEvent()
+{
+	ServerStartCargoEvent();
+}
+
+void AShooterCharacter::ServerStartCargoEvent_Implementation()
+{
+	if (AVectraEventManager* Events = AVectraEventManager::Get(this))
+	{
+		if (!Events->StartEvent(AVectraCargoAirship::StaticClass()))
+		{
+			ClientNotice(TEXT("Cargo airship: no flat open landing spot on this map"));
+		}
+	}
+}
+
 void AShooterCharacter::ServerGiveResources_Implementation()
 {
 	if (!Inventory)
@@ -1759,6 +1789,11 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("key_lock"), 1);
 	Inventory->AddItem(TEXT("bandage"), 3);
 	Inventory->AddItem(TEXT("medical_syringe"), 2);
+	Inventory->AddItem(TEXT("breach_charge"), 4);
+	Inventory->AddItem(TEXT("shaped_charge"), 2);
+	Inventory->AddItem(TEXT("chip_mk1"), 1);
+	Inventory->AddItem(TEXT("chip_mk2"), 1);
+	Inventory->AddItem(TEXT("chip_mk3"), 1);
 	Inventory->AddItem(TEXT("road_sign_vest"), 1);
 	Inventory->AddItem(TEXT("wood_helmet"), 1);
 }
@@ -2077,7 +2112,7 @@ float AShooterCharacter::ModifyIncomingDamage(float Damage, FDamageEvent const& 
 	}
 
 	const AShooterProjectile* Projectile = Cast<AShooterProjectile>(DamageCauser);
-	const bool bExplosive = Projectile && Projectile->IsExplosive();
+	const bool bExplosive = VectraDamage::IsExplosive(DamageCauser);
 	const bool bBullet = Projectile && !bExplosive;
 	const bool bMelee = !Projectile && DamageCauser && DamageCauser->IsA<AShooterCharacter>();
 

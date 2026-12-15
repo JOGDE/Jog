@@ -18,6 +18,7 @@
 #include "Menu/VectraServerBrowserSubsystem.h"
 #include "World/VectraWorldState.h"
 #include "GameFramework/PlayerState.h"
+#include "World/VectraEventManager.h"
 
 void AShooterGameMode::BeginPlay()
 {
@@ -51,6 +52,13 @@ void AShooterGameMode::BeginPlay()
 
 	// the host's own party (logged in while the map loaded, before the world state existed)
 	GetWorldTimerManager().SetTimer(PartyTimer, this, &AShooterGameMode::ProcessPendingParties, 1.0f, false);
+
+	// cargo airship and future server events
+	if (HasAuthority())
+	{
+		UClass* ManagerClass = EventManagerClass ? EventManagerClass.Get() : AVectraEventManager::StaticClass();
+		EventManager = GetWorld()->SpawnActor<AVectraEventManager>(ManagerClass, FTransform::Identity);
+	}
 
 	// trees, ore nodes and hemp
 	if (UVectraResourceSubsystem* Resources = GetWorld()->GetSubsystem<UVectraResourceSubsystem>())
@@ -144,20 +152,30 @@ void AShooterGameMode::SpawnInitialLoot()
 	{
 		for (const TWeakObjectPtr<AVectraPOIMarker>& POI : POIs)
 		{
-			for (int32 i = 0; i < POI->GetCrateCount(); ++i)
+			auto SpawnSome = [this, &POI](EVectraContainerType Type, int32 Count)
 			{
-				SpawnLootCrateNear(false, POI.Get());
-			}
+				for (int32 i = 0; i < Count; ++i)
+				{
+					SpawnLootCrateNear(Type, POI.Get());
+				}
+			};
 
-			for (int32 i = 0; i < POI->GetMilitaryCrateCount(); ++i)
-			{
-				SpawnLootCrateNear(true, POI.Get());
-			}
+			SpawnSome(EVectraContainerType::Crate,         POI->GetCrateCount());
+			SpawnSome(EVectraContainerType::MilitaryCrate, POI->GetMilitaryCrateCount());
+			SpawnSome(EVectraContainerType::EliteCrate,    POI->GetEliteCrateCount());
+			SpawnSome(EVectraContainerType::Barrel,        POI->GetBarrelCount());
+			SpawnSome(EVectraContainerType::FoodCrate,     POI->GetFoodCrateCount());
+			SpawnSome(EVectraContainerType::MedCrate,      POI->GetMedCrateCount());
 		}
 
 		for (int32 i = 0; i < WildCrateCount; ++i)
 		{
-			SpawnLootCrateNear(false, nullptr);
+			SpawnLootCrateNear(EVectraContainerType::Crate, nullptr);
+		}
+
+		for (int32 i = 0; i < WildBarrelCount; ++i)
+		{
+			SpawnLootCrateNear(EVectraContainerType::Barrel, nullptr);
 		}
 
 		return;
@@ -166,18 +184,48 @@ void AShooterGameMode::SpawnInitialLoot()
 	// old test level: random spots on the navmesh
 	for (int32 i = 0; i < LootCrateCount; ++i)
 	{
-		SpawnLootCrate(false);
+		SpawnLootCrate(EVectraContainerType::Crate);
 	}
 
 	for (int32 i = 0; i < MilitaryCrateCount; ++i)
 	{
-		SpawnLootCrate(true);
+		SpawnLootCrate(EVectraContainerType::MilitaryCrate);
+	}
+
+	for (int32 i = 0; i < LootCrateCount; ++i)
+	{
+		SpawnLootCrate(EVectraContainerType::Barrel);
 	}
 }
 
-AVectraLootContainer* AShooterGameMode::SpawnCrateAt(bool bMilitary, const FVector& GroundPoint)
+/** Half the height of each container's placeholder box, so it sits on the ground */
+static float ContainerHalfHeight(EVectraContainerType Type)
 {
-	const float HalfHeight = bMilitary ? 27.5f : 25.f;
+	switch (Type)
+	{
+	case EVectraContainerType::MilitaryCrate: return 27.5f;
+	case EVectraContainerType::EliteCrate:    return 30.f;
+	case EVectraContainerType::LockedCrate:   return 40.f;
+	case EVectraContainerType::Barrel:        return 45.f;
+	case EVectraContainerType::FoodCrate:
+	case EVectraContainerType::MedCrate:      return 20.f;
+	default:                                  return 25.f;
+	}
+}
+
+float AShooterGameMode::GetRespawnDelay(EVectraContainerType Type) const
+{
+	switch (Type)
+	{
+	case EVectraContainerType::MilitaryCrate: return LootRespawnDelay * 2.f;
+	case EVectraContainerType::EliteCrate:    return LootRespawnDelay * 4.f;
+	default:                                  return LootRespawnDelay;
+	}
+}
+
+AVectraLootContainer* AShooterGameMode::SpawnCrateAt(EVectraContainerType Type, const FVector& GroundPoint)
+{
+	const float HalfHeight = ContainerHalfHeight(Type);
 	const FTransform SpawnTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), GroundPoint + FVector(0.f, 0.f, HalfHeight + 1.f));
 
 	AVectraLootContainer* Crate = GetWorld()->SpawnActorDeferred<AVectraLootContainer>(AVectraLootContainer::StaticClass(), SpawnTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -186,7 +234,7 @@ AVectraLootContainer* AShooterGameMode::SpawnCrateAt(bool bMilitary, const FVect
 		return nullptr;
 	}
 
-	Crate->ContainerType = bMilitary ? EVectraContainerType::MilitaryCrate : EVectraContainerType::Crate;
+	Crate->ContainerType = Type;
 	Crate->FinishSpawning(SpawnTransform);
 
 	if (!IsValid(Crate))
@@ -199,7 +247,7 @@ AVectraLootContainer* AShooterGameMode::SpawnCrateAt(bool bMilitary, const FVect
 	return Crate;
 }
 
-bool AShooterGameMode::SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home)
+bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -246,7 +294,7 @@ bool AShooterGameMode::SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home
 			continue;
 		}
 
-		if (AVectraLootContainer* Crate = SpawnCrateAt(bMilitary, Hit.ImpactPoint))
+		if (AVectraLootContainer* Crate = SpawnCrateAt(Type, Hit.ImpactPoint))
 		{
 			CrateHomes.Add(Crate, Home);
 			return true;
@@ -256,7 +304,7 @@ bool AShooterGameMode::SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home
 	return false;
 }
 
-bool AShooterGameMode::SpawnLootCrate(bool bMilitary)
+bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type)
 {
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
@@ -303,7 +351,7 @@ bool AShooterGameMode::SpawnLootCrate(bool bMilitary)
 			continue;
 		}
 
-		const float HalfHeight = bMilitary ? 27.5f : 25.f;
+		const float HalfHeight = ContainerHalfHeight(Type);
 		const FTransform SpawnTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Ground.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 1.f));
 
 		AVectraLootContainer* Crate = World->SpawnActorDeferred<AVectraLootContainer>(AVectraLootContainer::StaticClass(), SpawnTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -312,7 +360,7 @@ bool AShooterGameMode::SpawnLootCrate(bool bMilitary)
 			continue;
 		}
 
-		Crate->ContainerType = bMilitary ? EVectraContainerType::MilitaryCrate : EVectraContainerType::Crate;
+		Crate->ContainerType = Type;
 		Crate->FinishSpawning(SpawnTransform);
 
 		if (!IsValid(Crate))
@@ -342,7 +390,7 @@ void AShooterGameMode::OnLootCrateDestroyed(AActor* DestroyedActor)
 	});
 
 	// respawn the same kind of crate later: at the same outpost, or somewhere else
-	const bool bMilitary = Crate->ContainerType == EVectraContainerType::MilitaryCrate;
+	const EVectraContainerType Type = Crate->ContainerType;
 	TWeakObjectPtr<AVectraPOIMarker> Home;
 	const bool bHadHome = CrateHomes.Contains(DestroyedActor);
 	if (bHadHome)
@@ -351,17 +399,17 @@ void AShooterGameMode::OnLootCrateDestroyed(AActor* DestroyedActor)
 	}
 
 	FTimerHandle RespawnHandle;
-	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateWeakLambda(this, [this, bMilitary, bHadHome, Home]()
+	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateWeakLambda(this, [this, Type, bHadHome, Home]()
 	{
 		if (bHadHome)
 		{
-			SpawnLootCrateNear(bMilitary, Home.Get());
+			SpawnLootCrateNear(Type, Home.Get());
 		}
 		else
 		{
-			SpawnLootCrate(bMilitary);
+			SpawnLootCrate(Type);
 		}
-	}), FMath::Max(LootRespawnDelay, 0.1f), false);
+	}), FMath::Max(GetRespawnDelay(Type), 0.1f), false);
 }
 
 void AShooterGameMode::IncrementTeamScore(uint8 TeamByte)

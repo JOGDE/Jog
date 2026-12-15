@@ -51,14 +51,16 @@ namespace VectraCrafting
 
 			R(TEXT("Medical"), TEXT("bandage"),       1, 0,  2.f, { {TEXT("cloth"), 4} }),
 			R(TEXT("Medical"), TEXT("medical_syringe"),1, 1, 4.f, { {TEXT("cloth"), 15}, {TEXT("metal_fragments"), 10} }, 75),
+			R(TEXT("Medical"), TEXT("trauma_kit"),    1, 2,  8.f, { {TEXT("medical_syringe"), 1}, {TEXT("bandage"), 2}, {TEXT("cloth"), 20} }, 150),
 
 			R(TEXT("Armor"),  TEXT("wood_helmet"),    1, 0,  5.f, { {TEXT("wood"), 75} }),
 			R(TEXT("Armor"),  TEXT("hide_vest"),      1, 0,  5.f, { {TEXT("cloth"), 25} }),
 			R(TEXT("Armor"),  TEXT("hide_pants"),     1, 0,  5.f, { {TEXT("cloth"), 20} }),
-			R(TEXT("Armor"),  TEXT("road_sign_vest"), 1, 1, 10.f, { {TEXT("metal_fragments"), 150}, {TEXT("cloth"), 15} }, 100),
-			R(TEXT("Armor"),  TEXT("road_sign_kilt"), 1, 1, 10.f, { {TEXT("metal_fragments"), 100}, {TEXT("cloth"), 10} }, 75),
-			R(TEXT("Armor"),  TEXT("metal_facemask"), 1, 2, 15.f, { {TEXT("hq_metal"), 15}, {TEXT("metal_fragments"), 50}, {TEXT("cloth"), 10} }, 250),
-			R(TEXT("Armor"),  TEXT("metal_chestplate"),1, 3, 20.f, { {TEXT("hq_metal"), 25}, {TEXT("metal_fragments"), 100}, {TEXT("cloth"), 20} }, 500),
+			R(TEXT("Armor"),  TEXT("road_sign_vest"), 1, 1, 10.f, { {TEXT("alloy_plate"), 2}, {TEXT("cloth"), 15} }, 100),
+			R(TEXT("Armor"),  TEXT("road_sign_kilt"), 1, 1, 10.f, { {TEXT("alloy_plate"), 1}, {TEXT("cloth"), 10} }, 75),
+			R(TEXT("Armor"),  TEXT("metal_facemask"), 1, 2, 15.f, { {TEXT("hq_metal"), 15}, {TEXT("alloy_plate"), 1}, {TEXT("cloth"), 10} }, 250),
+			R(TEXT("Armor"),  TEXT("metal_chestplate"),1, 3, 20.f, { {TEXT("hq_metal"), 25}, {TEXT("alloy_plate"), 2}, {TEXT("cloth"), 20} }, 500),
+			R(TEXT("Armor"),  TEXT("ferro_greaves"),  1, 3, 20.f, { {TEXT("hq_metal"), 20}, {TEXT("alloy_plate"), 1}, {TEXT("cloth"), 15} }, 400),
 
 			R(TEXT("Ammo"),   TEXT("gunpowder"),     10, 1,  2.f, { {TEXT("charcoal"), 10}, {TEXT("sulfur"), 10} }, 50),
 			R(TEXT("Ammo"),   TEXT("pistol_ammo"),    4, 1,  2.f, { {TEXT("metal_fragments"), 5}, {TEXT("gunpowder"), 5} }, 50),
@@ -66,15 +68,20 @@ namespace VectraCrafting
 			R(TEXT("Ammo"),   TEXT("rifle_ammo"),     3, 2,  3.f, { {TEXT("metal_fragments"), 10}, {TEXT("gunpowder"), 10} }, 125),
 			R(TEXT("Ammo"),   TEXT("grenade_40mm"),   2, 3,  4.f, { {TEXT("metal_fragments"), 15}, {TEXT("gunpowder"), 10} }, 150),
 
-			R(TEXT("Weapons"), TEXT("revolver"),      1, 1, 12.f, { {TEXT("metal_fragments"), 125}, {TEXT("metal_pipe"), 1}, {TEXT("cloth"), 25} }, 75),
-			R(TEXT("Weapons"), TEXT("pistol"),        1, 1, 15.f, { {TEXT("metal_fragments"), 150}, {TEXT("metal_pipe"), 1}, {TEXT("cloth"), 25} }, 150),
-			R(TEXT("Weapons"), TEXT("semi_rifle"),    1, 1, 20.f, { {TEXT("metal_fragments"), 450}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 1} }, 125),
-			R(TEXT("Weapons"), TEXT("smg"),           1, 2, 20.f, { {TEXT("hq_metal"), 8}, {TEXT("metal_pipe"), 1}, {TEXT("gears"), 1} }, 250),
-			R(TEXT("Weapons"), TEXT("pump_shotgun"),  1, 2, 20.f, { {TEXT("metal_fragments"), 100}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 2} }, 125),
-			R(TEXT("Weapons"), TEXT("rifle"),         1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("wood"), 200}, {TEXT("metal_pipe"), 2}, {TEXT("gears"), 1} }, 500),
-			R(TEXT("Weapons"), TEXT("lr300"),         1, 3, 30.f, { {TEXT("hq_metal"), 60}, {TEXT("metal_pipe"), 2}, {TEXT("gears"), 3} }, 500),
-			R(TEXT("Weapons"), TEXT("bolt_rifle"),    1, 3, 30.f, { {TEXT("hq_metal"), 40}, {TEXT("metal_pipe"), 3}, {TEXT("gears"), 2} }, 500),
-			R(TEXT("Weapons"), TEXT("grenade_launcher"),1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("metal_pipe"), 4}, {TEXT("gears"), 2} }, 750),
+			R(TEXT("Explosives"), TEXT("breach_charge"), 1, 1, 6.f, { {TEXT("gunpowder"), 40}, {TEXT("rope"), 1}, {TEXT("metal_fragments"), 40} }, 125),
+			R(TEXT("Explosives"), TEXT("shaped_charge"), 1, 3, 12.f, { {TEXT("gunpowder"), 150}, {TEXT("tech_trash"), 2}, {TEXT("lava_glass"), 2}, {TEXT("cloth"), 5} }, 500),
+
+			R(TEXT("Weapons"), TEXT("junk_scattergun"),1, 1, 10.f, { {TEXT("metal_fragments"), 75}, {TEXT("metal_pipe"), 1}, {TEXT("wood"), 50} }, 50),
+			R(TEXT("Weapons"), TEXT("revolver"),      1, 1, 12.f, { {TEXT("metal_fragments"), 125}, {TEXT("metal_pipe"), 1}, {TEXT("spring_coil"), 1} }, 75),
+			R(TEXT("Weapons"), TEXT("pistol"),        1, 1, 15.f, { {TEXT("metal_fragments"), 150}, {TEXT("metal_pipe"), 1}, {TEXT("spring_coil"), 1}, {TEXT("trigger_group"), 1} }, 150),
+			R(TEXT("Weapons"), TEXT("semi_rifle"),    1, 1, 20.f, { {TEXT("metal_fragments"), 450}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 1}, {TEXT("spring_coil"), 1}, {TEXT("trigger_group"), 1} }, 125),
+			R(TEXT("Weapons"), TEXT("smg"),           1, 2, 20.f, { {TEXT("hq_metal"), 8}, {TEXT("metal_pipe"), 1}, {TEXT("spring_coil"), 1}, {TEXT("trigger_group"), 1} }, 250),
+			R(TEXT("Weapons"), TEXT("pump_shotgun"),  1, 2, 20.f, { {TEXT("metal_fragments"), 100}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 2}, {TEXT("spring_coil"), 1} }, 125),
+			R(TEXT("Weapons"), TEXT("rifle"),         1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("wood"), 200}, {TEXT("metal_pipe"), 2}, {TEXT("spring_coil"), 1}, {TEXT("trigger_group"), 1} }, 500),
+			R(TEXT("Weapons"), TEXT("lr300"),         1, 3, 30.f, { {TEXT("hq_metal"), 60}, {TEXT("metal_pipe"), 2}, {TEXT("spring_coil"), 2}, {TEXT("trigger_group"), 1}, {TEXT("gears"), 1} }, 500),
+			R(TEXT("Weapons"), TEXT("bolt_rifle"),    1, 3, 30.f, { {TEXT("hq_metal"), 40}, {TEXT("metal_pipe"), 3}, {TEXT("spring_coil"), 1}, {TEXT("optic_lens"), 1} }, 500),
+			R(TEXT("Weapons"), TEXT("grenade_launcher"),1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("metal_pipe"), 4}, {TEXT("spring_coil"), 2}, {TEXT("servo_motor"), 1} }, 750),
+			// Ember LMG and Obsidian Helm are loot only (volcano vaults and the cargo airship)
 		};
 		return Recipes;
 	}
