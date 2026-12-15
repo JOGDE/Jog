@@ -520,7 +520,7 @@ void AVectraWorldState::AddPing(AShooterCharacter* Player, const FVector& Locati
 			{
 				if (AShooterCharacter* Other = FindCharacter(GetWorld(), M.Id))
 				{
-					Other->ClientNotice(FString::Printf(Ping.Kind == 1 ? TEXT("%s marked the base on the map") : TEXT("%s pinged the map"), *Ping.By));
+					Other->ClientNotice(Ping.Kind == 1 ? FString::Printf(TEXT("%s marked the base on the map"), *Ping.By) : FString::Printf(TEXT("%s pinged the map"), *Ping.By));
 				}
 			}
 		}
