@@ -584,6 +584,10 @@ public:
 
 	/** Pings your team (or just you, solo) has on the map. Server-set, owner only */
 	const TArray<FVectraMapPing>& GetTeamPings() const { return TeamPings; }
+
+	/** Where your teammates are, any distance away. Server-set every second, owner only */
+	const TArray<FVectraTeammateSpot>& GetTeammateSpots() const { return TeammateSpots; }
+	void SetTeammateSpots(const TArray<FVectraTeammateSpot>& InSpots);
 	void SetTeamPings(const TArray<FVectraMapPing>& InPings);
 
 	/** Kind 0 = ping, 1 = mark the base */
@@ -597,6 +601,9 @@ protected:
 
 	UPROPERTY(Replicated)
 	TArray<FVectraMapPing> TeamPings;
+
+	UPROPERTY(Replicated)
+	TArray<FVectraTeammateSpot> TeammateSpots;
 
 public:
 

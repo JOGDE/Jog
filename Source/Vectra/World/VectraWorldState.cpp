@@ -10,6 +10,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Misc/DateTime.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -743,4 +744,79 @@ void AVectraWorldState::ImportPings(const TArray<FVectraMapPing>& In)
 		}
 	}
 	PushPings();
+}
+
+// =====================================================================================
+//  Teammates on the map
+// =====================================================================================
+
+void AVectraWorldState::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (HasAuthority())
+	{
+		GetWorldTimerManager().SetTimer(TeammateSpotsTimer, this, &AVectraWorldState::PushTeammateSpots, 1.f, true);
+	}
+}
+
+void AVectraWorldState::PushTeammateSpots()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// who's where, by player id (players online and sleeping bodies)
+	TMap<FString, AShooterCharacter*> ById;
+	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
+	{
+		if (!It->IsDead() && !It->IsActorBeingDestroyed() && (It->IsPlayerControlled() || It->IsSleeping()))
+		{
+			const FString Id = UVectraBuildingSubsystem::GetPlayerId(*It);
+			if (!Id.IsEmpty())
+			{
+				ById.Add(Id, *It);
+			}
+		}
+	}
+
+	TSet<AShooterCharacter*> OnTeams;
+	for (const FVectraTeam& Team : Teams)
+	{
+		for (const FVectraTeamMember& Viewer : Team.Members)
+		{
+			AShooterCharacter* ViewerCharacter = ById.FindRef(Viewer.Id);
+			if (!ViewerCharacter || !ViewerCharacter->IsPlayerControlled())
+			{
+				continue;
+			}
+			OnTeams.Add(ViewerCharacter);
+
+			TArray<FVectraTeammateSpot> Spots;
+			for (const FVectraTeamMember& Mate : Team.Members)
+			{
+				AShooterCharacter* MateCharacter = Mate.Id != Viewer.Id ? ById.FindRef(Mate.Id) : nullptr;
+				if (!MateCharacter)
+				{
+					continue;
+				}
+				FVectraTeammateSpot& Spot = Spots.AddDefaulted_GetRef();
+				Spot.Name = Mate.Name.IsEmpty() ? FString(TEXT("Teammate")) : Mate.Name;
+				Spot.Location = MateCharacter->GetActorLocation();
+				Spot.State = MateCharacter->IsSleeping() ? 2 : (MateCharacter->IsDowned() ? 1 : 0);
+			}
+			ViewerCharacter->SetTeammateSpots(Spots);
+		}
+	}
+
+	// anyone not on a team sees nobody
+	for (const TPair<FString, AShooterCharacter*>& Pair : ById)
+	{
+		if (!OnTeams.Contains(Pair.Value) && Pair.Value->GetTeammateSpots().Num() > 0)
+		{
+			Pair.Value->SetTeammateSpots(TArray<FVectraTeammateSpot>());
+		}
+	}
 }
