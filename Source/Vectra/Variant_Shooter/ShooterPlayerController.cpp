@@ -209,11 +209,11 @@ bool AShooterPlayerController::ShouldUseTouchControls() const
 
 void AShooterPlayerController::PawnLeavingGame()
 {
-	if (AShooterCharacter* Character = Cast<AShooterCharacter>(GetPawn()))
+	if (AShooterCharacter* LeavingCharacter = Cast<AShooterCharacter>(GetPawn()))
 	{
 		if (UVectraSaveSubsystem* Save = GetWorld() ? GetWorld()->GetSubsystem<UVectraSaveSubsystem>() : nullptr)
 		{
-			Save->CapturePlayer(Character);
+			Save->CapturePlayer(LeavingCharacter);
 		}
 	}
 

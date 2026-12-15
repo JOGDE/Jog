@@ -258,15 +258,15 @@ void AVectraAbilityActor::NotifyActorBeginOverlap(AActor* OtherActor)
 
 void AVectraAbilityActor::Pulse()
 {
-	AShooterCharacter* Owner = OwnerCharacter.Get();
-	if (!HasAuthority() || !Owner)
+	AShooterCharacter* OwnerChar = OwnerCharacter.Get();
+	if (!HasAuthority() || !OwnerChar)
 	{
 		return;
 	}
 
 	if (Kind == EVectraAbilityActor::ReconDrone)
 	{
-		UVectraAbilityComponent::ScanForTeam(Owner, GetActorLocation(), 4000.f, 2, 3.2f);
+		UVectraAbilityComponent::ScanForTeam(OwnerChar, GetActorLocation(), 4000.f, 2, 3.2f);
 		return;
 	}
 

@@ -155,14 +155,14 @@ bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome)
 		return false;
 	}
 
-	const float CellSize = GridExtent / (GridSize - 1);
+	const float NodeCellSize = GridExtent / (GridSize - 1);
 	const bool bOre = VectraGather::IsOre(Type);
 
 	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
 	{
 		const int32 Cell = (*Cells)[FMath::RandRange(0, Cells->Num() - 1)];
-		const float X = GridMin.X + (Cell % GridSize) * CellSize + FMath::FRandRange(-0.5f, 0.5f) * CellSize;
-		const float Y = GridMin.Y + (Cell / GridSize) * CellSize + FMath::FRandRange(-0.5f, 0.5f) * CellSize;
+		const float X = GridMin.X + (Cell % GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
+		const float Y = GridMin.Y + (Cell / GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
 
 		// spacing
 		const FIntPoint Key(FMath::FloorToInt(X / SpacingCell), FMath::FloorToInt(Y / SpacingCell));
