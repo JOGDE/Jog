@@ -29,6 +29,7 @@ namespace VectraBrowser
 	static const FName KeyPlayers(TEXT("VECTRA_PLAYERS"));
 	static const FName KeyWipe(TEXT("VECTRA_WIPE"));
 	static const FName KeyWipeEnd(TEXT("VECTRA_WIPEEND"));
+	static const FName KeyWipeStart(TEXT("VECTRA_WIPESTART"));
 	static const FName KeyGame(TEXT("VECTRA_GAME"));
 
 	/** Only list Vectra servers (other games on the LAN use the same subsystem) */
@@ -129,7 +130,7 @@ void UVectraServerBrowserSubsystem::FindServers(bool bLan)
 	if (!bLan && bLanOnly)
 	{
 		bLan = true;
-		Status = TEXT("Searching your network... (the internet list needs the online backend, coming later)");
+		Status = TEXT("Searching for servers... (only your local network until the online backend is set up)");
 	}
 	else
 	{
@@ -197,6 +198,13 @@ void UVectraServerBrowserSubsystem::OnFindComplete(bool bSuccess)
 			uint64 WipeEnd = 0;
 			Settings.Get(KeyWipeEnd, WipeEnd);
 			Entry.WipeEndUnix = static_cast<int64>(WipeEnd);
+			uint64 WipeStart = 0;
+			Settings.Get(KeyWipeStart, WipeStart);
+			Entry.WipeStartUnix = static_cast<int64>(WipeStart);
+			if (IOnlineSessionPtr Sessions = GetSessions())
+			{
+				Sessions->GetResolvedConnectString(Result, NAME_GamePort, Entry.Address);
+			}
 			Entry.PingMs = Result.PingInMs;
 			Entry.bLan = Settings.bIsLANMatch;
 			Servers.Add(Entry);
@@ -233,6 +241,8 @@ void UVectraServerBrowserSubsystem::JoinServer(int32 ResultIndex)
 	OnServersUpdated.Broadcast();
 
 	const FOnlineSessionSearchResult Result = Search->SearchResults[ResultIndex];
+	const FVectraServerEntry* Listed = Servers.FindByPredicate([ResultIndex](const FVectraServerEntry& E) { return E.ResultIndex == ResultIndex; });
+	PendingJoinName = Listed ? Listed->Name : FString();
 	DestroySessionThen([this, Result]()
 	{
 		IOnlineSessionPtr Sessions = GetSessions();
@@ -271,10 +281,10 @@ void UVectraServerBrowserSubsystem::OnJoinComplete(FName SessionName, EOnJoinSes
 		return;
 	}
 
-	DirectConnect(Address);
+	DirectConnect(Address, PendingJoinName);
 }
 
-void UVectraServerBrowserSubsystem::DirectConnect(const FString& InAddress)
+void UVectraServerBrowserSubsystem::DirectConnect(const FString& InAddress, const FString& Name)
 {
 	const FString Address = InAddress.TrimStartAndEnd();
 	UWorld* World = GetGameInstance()->GetWorld();
@@ -288,7 +298,7 @@ void UVectraServerBrowserSubsystem::DirectConnect(const FString& InAddress)
 
 	if (UVectraProfileSubsystem* Profile = GetGameInstance()->GetSubsystem<UVectraProfileSubsystem>())
 	{
-		Profile->AddRecentServer(Address);
+		Profile->AddPlayedServer(Address, Name);
 	}
 
 	State = EVectraBrowserState::Joining;
@@ -409,6 +419,7 @@ void UVectraServerBrowserSubsystem::FillServerSettings(FOnlineSessionSettings& S
 	{
 		Settings.Set(KeyWipe, WorldState->WipeNumber, EOnlineDataAdvertisementType::ViaOnlineService);
 		Settings.Set(KeyWipeEnd, static_cast<uint64>(FMath::Max<int64>(0, WorldState->WipeEndUnix)), EOnlineDataAdvertisementType::ViaOnlineService);
+		Settings.Set(KeyWipeStart, static_cast<uint64>(FMath::Max<int64>(0, WorldState->WipeStartUnix)), EOnlineDataAdvertisementType::ViaOnlineService);
 	}
 }
 

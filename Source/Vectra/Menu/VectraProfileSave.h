@@ -7,6 +7,25 @@
 #include "Cosmetics/VectraSkinTypes.h"
 #include "VectraProfileSave.generated.h"
 
+/** A server this player has joined (the browser's "played before" tab) */
+USTRUCT()
+struct FVectraPlayedServer
+{
+	GENERATED_BODY()
+
+	/** What we connect to, e.g. 192.168.1.20:7777 */
+	UPROPERTY()
+	FString Address;
+
+	/** Its name when we last joined (empty for a direct connect we never saw listed) */
+	UPROPERTY()
+	FString Name;
+
+	/** UTC unix time we last joined */
+	UPROPERTY()
+	int64 LastJoinedUnix = 0;
+};
+
 /**
  *  Saved on the player's own PC (slot "VectraProfile"). Cosmetics are permanent, so this is never wiped.
  *
@@ -60,7 +79,11 @@ public:
 	UPROPERTY()
 	float CurrentWipeSeconds = 0.f;
 
-	/** Last servers joined (address), newest first, for the browser's history tab */
+	/** Old list of addresses (version 1); moved into PlayedServers on load */
 	UPROPERTY()
 	TArray<FString> RecentServers;
+
+	/** Servers joined, newest first */
+	UPROPERTY()
+	TArray<FVectraPlayedServer> PlayedServers;
 };

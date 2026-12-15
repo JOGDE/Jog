@@ -65,6 +65,28 @@ namespace VectraMenu
 			];
 	}
 
+	/** "2d 5h ago" since a unix time */
+	static FString TimeAgo(int64 Unix)
+	{
+		if (Unix <= 0)
+		{
+			return TEXT("-");
+		}
+		const int64 Seconds = FMath::Max<int64>(0, FDateTime::UtcNow().ToUnixTimestamp() - Unix);
+		const int64 Days = Seconds / 86400;
+		const int64 Hours = (Seconds % 86400) / 3600;
+		const int64 Minutes = (Seconds % 3600) / 60;
+		if (Days > 0)
+		{
+			return FString::Printf(TEXT("%lldd %lldh ago"), Days, Hours);
+		}
+		if (Hours > 0)
+		{
+			return FString::Printf(TEXT("%lldh %lldm ago"), Hours, Minutes);
+		}
+		return Minutes > 0 ? FString::Printf(TEXT("%lldm ago"), Minutes) : FString(TEXT("just now"));
+	}
+
 	/** "3d 4h" until a unix time */
 	static FString TimeUntil(int64 Unix)
 	{
@@ -131,7 +153,7 @@ void SVectraMainMenu::Construct(const FArguments& InArgs)
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
 					[
-						MakeNavButton(TEXT("PLAY"), [this]() { ShowPage(Servers); RefreshServers(); })
+						MakeNavButton(TEXT("PLAY"), [this]() { ShowPage(Servers); SetBrowserTab(0); })
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(2.f)
 					[
@@ -329,9 +351,8 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 0.f, 0.f, 8.f))
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ TabButton(TEXT("LAN"), 0) ]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ TabButton(TEXT("INTERNET"), 1) ]
-			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ TabButton(TEXT("RECENT"), 2) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ TabButton(TEXT("ALL SERVERS"), 0) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ TabButton(TEXT("PLAYED BEFORE"), 1) ]
 			+ SHorizontalBox::Slot().FillWidth(1.f)[ SNew(SSpacer) ]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(2.f)[ Button(TEXT("REFRESH"), [this]() { RefreshServers(); }) ]
 		]
@@ -354,10 +375,10 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 		[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f)[ Text(TEXT("SERVER"), 11, "Bold", Dim) ]
-			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("MAP"), 160.f) ]
 			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("PLAYERS"), 90.f) ]
-			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("WIPE IN"), 100.f) ]
-			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("PING"), 70.f) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("WIPED"), 110.f) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("NEXT WIPE"), 100.f) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT("PING"), 60.f) ]
 			+ SHorizontalBox::Slot().AutoWidth()[ Header(TEXT(""), 90.f) ]
 		]
 
@@ -455,105 +476,115 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 void SVectraMainMenu::SetBrowserTab(int32 Tab)
 {
 	BrowserTab = Tab;
-	if (Tab == 2)
-	{
-		RebuildServerList();
-	}
-	else
-	{
-		RefreshServers();
-	}
+	RebuildServerList();
+
+	// both tabs show live info (players, wipe), so both search
+	RefreshServers();
 }
 
 void SVectraMainMenu::RefreshServers()
 {
-	if (BrowserTab == 2)
-	{
-		RebuildServerList();
-		return;
-	}
 	if (Browser.IsValid())
 	{
-		Browser->FindServers(BrowserTab == 0);
+		Browser->FindServers(false);
 	}
+}
+
+TSharedRef<SWidget> SVectraMainMenu::MakeServerRow(const FString& Title, const FString& Subtitle, const FVectraServerEntry* Live, TFunction<void()> OnJoin)
+{
+	using namespace VectraMenu;
+
+	const bool bFull = Live && Live->MaxPlayers > 0 && Live->Players >= Live->MaxPlayers;
+	const FString Players = Live ? FString::Printf(TEXT("%d / %d"), Live->Players, Live->MaxPlayers) : FString(TEXT("-"));
+	const FString Wiped = Live ? TimeAgo(Live->WipeStartUnix) : FString(TEXT("-"));
+	const FString NextWipe = Live ? TimeUntil(Live->WipeEndUnix) : FString(TEXT("-"));
+	const FString Ping = Live ? FString::Printf(TEXT("%d"), Live->PingMs) : FString(TEXT("-"));
+
+	return SNew(SBorder)
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(Row)
+		.Padding(FMargin(8.f, 4.f))
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Text(Title, 12, "Bold") ]
+				+ SVerticalBox::Slot().AutoHeight()[ Text(Subtitle, 10, "Regular", Dim) ]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(90.f)[ Text(Players, 11, "Regular", bFull ? Warn : FLinearColor::White) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(110.f)[ Text(Wiped, 11, "Bold", Good) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(100.f)[ Text(NextWipe, 11) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(60.f)[ Text(Ping, 11) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(90.f)
+				[
+					SNew(SButton)
+					.IsEnabled(!bFull)
+					.HAlign(HAlign_Center)
+					.OnClicked_Lambda([OnJoin]() { OnJoin(); return FReply::Handled(); })
+					[
+						SNew(STextBlock).Font(Font("Bold", 12)).Text(FText::FromString(bFull ? TEXT("FULL") : TEXT("JOIN")))
+					]
+				]
+			]
+		];
 }
 
 void SVectraMainMenu::RebuildServerList()
 {
 	using namespace VectraMenu;
 
-	if (!ServerList.IsValid())
+	if (!ServerList.IsValid() || !Browser.IsValid())
 	{
 		return;
 	}
 	ServerList->ClearChildren();
 
-	// recent: addresses we connected to before
-	if (BrowserTab == 2)
+	const TArray<FVectraServerEntry>& Live = Browser->GetServers();
+
+	// ---------- played before: every server this player joined, newest first ----------
+	if (BrowserTab == 1)
 	{
-		if (!Profile.IsValid() || Profile->GetRecentServers().Num() == 0)
+		if (!Profile.IsValid() || Profile->GetPlayedServers().Num() == 0)
 		{
-			ServerList->AddSlot().AutoHeight().Padding(8.f)[ Text(TEXT("No recent servers yet."), 12, "Regular", Dim) ];
+			ServerList->AddSlot().AutoHeight().Padding(8.f)[ Text(TEXT("Servers you join show up here."), 12, "Regular", Dim) ];
 			return;
 		}
-		for (const FString& Address : Profile->GetRecentServers())
+		for (const FVectraPlayedServer& Played : Profile->GetPlayedServers())
 		{
+			const FVectraServerEntry* Found = Live.FindByPredicate([&Played](const FVectraServerEntry& E) { return !E.Address.IsEmpty() && E.Address == Played.Address; });
+			const FString Title = Found ? Found->Name : (Played.Name.IsEmpty() ? Played.Address : Played.Name);
+			const FString Subtitle = FString::Printf(TEXT("%s   -   last played %s%s"), *Played.Address, *TimeAgo(Played.LastJoinedUnix),
+				Found ? TEXT("") : TEXT("   -   not found right now"));
+			const FString Address = Played.Address;
+			const FString Name = Title;
 			ServerList->AddSlot().AutoHeight().Padding(FMargin(0.f, 1.f))
 			[
-				SNew(SBorder)
-				.BorderImage(WhiteBrush())
-				.BorderBackgroundColor(Row)
-				.Padding(FMargin(8.f, 4.f))
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[ Text(Address, 12) ]
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						Button(TEXT("JOIN"), [this, Address]() { if (Browser.IsValid()) { Browser->DirectConnect(Address); } })
-					]
-				]
+				MakeServerRow(Title, Subtitle, Found, [this, Address, Name]() { if (Browser.IsValid()) { Browser->DirectConnect(Address, Name); } })
 			];
 		}
 		return;
 	}
 
-	if (!Browser.IsValid())
-	{
-		return;
-	}
-
-	for (const FVectraServerEntry& Entry : Browser->GetServers())
+	// ---------- all servers: most players first ----------
+	for (const FVectraServerEntry& Entry : Live)
 	{
 		const int32 Index = Entry.ResultIndex;
-		const bool bFull = Entry.MaxPlayers > 0 && Entry.Players >= Entry.MaxPlayers;
-		const FString Name = Entry.Name + (Entry.WipeNumber > 0 ? FString::Printf(TEXT("   (wipe %d)"), Entry.WipeNumber) : FString());
-
+		const bool bPlayed = Profile.IsValid() && Profile->HasPlayedOn(Entry.Address);
+		FString Subtitle = Entry.Map;
+		if (Entry.WipeNumber > 0)
+		{
+			Subtitle += FString::Printf(TEXT("   -   wipe %d"), Entry.WipeNumber);
+		}
+		if (bPlayed)
+		{
+			Subtitle += TEXT("   -   played before");
+		}
 		ServerList->AddSlot().AutoHeight().Padding(FMargin(0.f, 1.f))
 		[
-			SNew(SBorder)
-			.BorderImage(WhiteBrush())
-			.BorderBackgroundColor(Row)
-			.Padding(FMargin(8.f, 4.f))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[ Text(Name, 12, "Bold") ]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(160.f)[ Text(Entry.Map, 11) ] ]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(90.f)[ Text(FString::Printf(TEXT("%d / %d"), Entry.Players, Entry.MaxPlayers), 11, "Regular", bFull ? Warn : FLinearColor::White) ] ]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(100.f)[ Text(TimeUntil(Entry.WipeEndUnix), 11) ] ]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(70.f)[ Text(FString::Printf(TEXT("%d"), Entry.PingMs), 11) ] ]
-				+ SHorizontalBox::Slot().AutoWidth()
-				[
-					SNew(SBox).WidthOverride(90.f)
-					[
-						SNew(SButton)
-						.IsEnabled(!bFull)
-						.OnClicked_Lambda([this, Index]() { if (Browser.IsValid()) { Browser->JoinServer(Index); } return FReply::Handled(); })
-						[
-							SNew(STextBlock).Font(Font("Bold", 12)).Text(FText::FromString(bFull ? TEXT("FULL") : TEXT("JOIN")))
-						]
-					]
-				]
-			]
+			MakeServerRow(Entry.Name, Subtitle, &Entry, [this, Index]() { if (Browser.IsValid()) { Browser->JoinServer(Index); } })
 		];
 	}
 }

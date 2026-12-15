@@ -184,8 +184,14 @@ void UVectraSaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	if (State)
 	{
+		// saves from before the start time was recorded: assume the wipe started a week before it ends
+		if (Data->WipeStartUnix <= 0 && Data->WipeEndUnix > 0)
+		{
+			Data->WipeStartUnix = FMath::Min<int64>(Data->WipeEndUnix - 7 * 86400, FDateTime::UtcNow().ToUnixTimestamp());
+		}
 		State->WipeNumber = Data->WipeNumber;
 		State->WipeEndUnix = Data->WipeEndUnix;
+		State->WipeStartUnix = Data->WipeStartUnix;
 		State->ImportTeams(Data->Teams, Data->SoloHeroes);
 	}
 
@@ -228,6 +234,7 @@ void UVectraSaveSubsystem::EnsureLoaded()
 		Data = NewObject<UVectraWorldSave>(this);
 		Data->WipeNumber = 1;
 		Data->WipeEndUnix = ComputeNextWipe(Now);
+		Data->WipeStartUnix = Now;
 		UE_LOG(LogVectraSave, Log, TEXT("No world save: starting wipe 1"));
 		return;
 	}
@@ -239,6 +246,7 @@ void UVectraSaveSubsystem::EnsureLoaded()
 		Data = NewObject<UVectraWorldSave>(this);
 		Data->WipeNumber = Next;
 		Data->WipeEndUnix = ComputeNextWipe(Now);
+		Data->WipeStartUnix = Now;
 		UE_LOG(LogVectraSave, Log, TEXT("Wipe time passed while the server was off: starting wipe %d"), Next);
 		if (CanWriteSave())
 		{
@@ -634,6 +642,7 @@ void UVectraSaveSubsystem::WipeNow()
 	Data = NewObject<UVectraWorldSave>(this);
 	Data->WipeNumber = Next;
 	Data->WipeEndUnix = ComputeNextWipe(FDateTime::UtcNow().ToUnixTimestamp());
+	Data->WipeStartUnix = FDateTime::UtcNow().ToUnixTimestamp();
 	if (CanWriteSave())
 	{
 		UGameplayStatics::SaveGameToSlot(Data, GetSlotName(), 0);
@@ -659,6 +668,7 @@ void UVectraSaveSubsystem::WipeNow()
 		{
 			State->WipeNumber = Data->WipeNumber;
 			State->WipeEndUnix = Data->WipeEndUnix;
+			State->WipeStartUnix = Data->WipeStartUnix;
 			State->ImportTeams(TArray<FVectraTeam>(), TArray<FVectraSoloHero>());
 			State->ForceNetUpdate();
 		}

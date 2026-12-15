@@ -2,6 +2,7 @@
 
 #include "Menu/VectraProfileSubsystem.h"
 #include "Menu/VectraProfileSave.h"
+#include "Misc/DateTime.h"
 #include "Combat/VectraHeroTypes.h"
 #include "World/VectraWorldState.h"
 #include "ShooterPlayerController.h"
@@ -75,7 +76,21 @@ void UVectraProfileSubsystem::Load()
 	if (!Profile)
 	{
 		Profile = Cast<UVectraProfileSave>(UGameplayStatics::CreateSaveGameObject(UVectraProfileSave::StaticClass()));
+		Profile->Version = 2;
 		Profile->Wallet.Add(CoinsId, StartingCoins);
+		Save();
+	}
+
+	// version 1 kept only addresses
+	if (Profile->Version < 2)
+	{
+		for (const FString& Address : Profile->RecentServers)
+		{
+			FVectraPlayedServer& Entry = Profile->PlayedServers.AddDefaulted_GetRef();
+			Entry.Address = Address;
+		}
+		Profile->RecentServers.Reset();
+		Profile->Version = 2;
 		Save();
 	}
 }
@@ -242,23 +257,41 @@ void UVectraProfileSubsystem::SetMouseSensitivity(float Value)
 	}
 }
 
-const TArray<FString>& UVectraProfileSubsystem::GetRecentServers() const
+const TArray<FVectraPlayedServer>& UVectraProfileSubsystem::GetPlayedServers() const
 {
-	static const TArray<FString> Empty;
-	return Profile ? Profile->RecentServers : Empty;
+	static const TArray<FVectraPlayedServer> Empty;
+	return Profile ? Profile->PlayedServers : Empty;
 }
 
-void UVectraProfileSubsystem::AddRecentServer(const FString& Address)
+bool UVectraProfileSubsystem::HasPlayedOn(const FString& Address) const
+{
+	return Profile && !Address.IsEmpty() && Profile->PlayedServers.ContainsByPredicate([&Address](const FVectraPlayedServer& S) { return S.Address == Address; });
+}
+
+void UVectraProfileSubsystem::AddPlayedServer(const FString& Address, const FString& Name)
 {
 	if (!Profile || Address.IsEmpty())
 	{
 		return;
 	}
-	Profile->RecentServers.Remove(Address);
-	Profile->RecentServers.Insert(Address, 0);
-	if (Profile->RecentServers.Num() > 10)
+
+	FVectraPlayedServer Entry;
+	Entry.Address = Address;
+	Entry.Name = Name;
+	const int32 Old = Profile->PlayedServers.IndexOfByPredicate([&Address](const FVectraPlayedServer& S) { return S.Address == Address; });
+	if (Old != INDEX_NONE)
 	{
-		Profile->RecentServers.SetNum(10);
+		if (Entry.Name.IsEmpty())
+		{
+			Entry.Name = Profile->PlayedServers[Old].Name;
+		}
+		Profile->PlayedServers.RemoveAt(Old);
+	}
+	Entry.LastJoinedUnix = FDateTime::UtcNow().ToUnixTimestamp();
+	Profile->PlayedServers.Insert(Entry, 0);
+	if (Profile->PlayedServers.Num() > 30)
+	{
+		Profile->PlayedServers.SetNum(30);
 	}
 	Save();
 }

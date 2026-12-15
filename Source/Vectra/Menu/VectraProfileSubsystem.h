@@ -6,9 +6,9 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Cosmetics/VectraSkinTypes.h"
+#include "Menu/VectraProfileSave.h"
 #include "VectraProfileSubsystem.generated.h"
 
-class UVectraProfileSave;
 
 /**
  *  Lives as long as the game runs (menu and in game). Loads the profile save on start and writes it
@@ -84,8 +84,12 @@ public:
 	float GetMouseSensitivity() const;
 	void SetMouseSensitivity(float Value);
 
-	const TArray<FString>& GetRecentServers() const;
-	void AddRecentServer(const FString& Address);
+	/** Servers this player has joined, newest first */
+	const TArray<FVectraPlayedServer>& GetPlayedServers() const;
+	bool HasPlayedOn(const FString& Address) const;
+
+	/** Remember a server we're joining (Name may be empty: keeps the one we had) */
+	void AddPlayedServer(const FString& Address, const FString& Name);
 
 	/** Fires after any change (shop refresh, character reapplies skin) */
 	FSimpleMulticastDelegate OnProfileChanged;

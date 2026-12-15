@@ -121,6 +121,10 @@ public:
 	UPROPERTY()
 	int64 WipeEndUnix = 0;
 
+	/** UTC unix time this wipe started (0 in saves from before it was recorded) */
+	UPROPERTY()
+	int64 WipeStartUnix = 0;
+
 	UPROPERTY()
 	TArray<FVectraSavedPiece> Pieces;
 

@@ -47,10 +47,13 @@ private:
 
 	void ShowPage(int32 Page);
 
-	/** Server browser: 0 LAN, 1 internet, 2 recent */
+	/** Server browser: 0 all servers, 1 played before */
 	void SetBrowserTab(int32 Tab);
 	void RefreshServers();
 	void RebuildServerList();
+
+	/** One line of the list. Live = what the server advertises right now (null if not found) */
+	TSharedRef<SWidget> MakeServerRow(const FString& Title, const FString& Subtitle, const struct FVectraServerEntry* Live, TFunction<void()> OnJoin);
 
 	/** Skin shop */
 	void RebuildShop();

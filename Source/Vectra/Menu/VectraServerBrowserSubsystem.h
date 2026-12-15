@@ -25,6 +25,10 @@ struct FVectraServerEntry
 	int32 WipeNumber = 0;
 	/** Unix time of the next wipe (0 = unknown) */
 	int64 WipeEndUnix = 0;
+	/** Unix time the current wipe started (0 = unknown) */
+	int64 WipeStartUnix = 0;
+	/** Where to connect (resolved from the listing; matches the "played before" history) */
+	FString Address;
 	bool bLan = false;
 	/** Index into the last search's results */
 	int32 ResultIndex = INDEX_NONE;
@@ -93,7 +97,7 @@ public:
 	void JoinServer(int32 ResultIndex);
 
 	/** Connects straight to an address, e.g. 192.168.1.20 or 203.0.113.5:7777 */
-	void DirectConnect(const FString& Address);
+	void DirectConnect(const FString& Address, const FString& Name = FString());
 
 	/** Starts a game on this PC that others can join */
 	void HostGame(const FString& Name, int32 MaxPlayers, bool bLan);
@@ -145,6 +149,9 @@ protected:
 	EVectraBrowserState State = EVectraBrowserState::Idle;
 	FString Status;
 	FString LastError;
+
+	/** Name of the server being joined from the list, for the history */
+	FString PendingJoinName;
 
 	/** Set by HostGame for the listen server that starts next */
 	FString PendingHostName;
