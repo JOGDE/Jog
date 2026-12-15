@@ -868,6 +868,14 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientSetRooted(float Seconds);
 
+	/** Owner -> server: fit the attachment in this inventory slot to the held gun */
+	UFUNCTION(Server, Reliable)
+	void ServerFitAttachment(int32 Index);
+
+	/** Owner -> server: take an attachment (0 sight, 1 muzzle, 2 magazine, 3 grip) off the held gun */
+	UFUNCTION(Server, Reliable)
+	void ServerRemoveAttachment(int32 ModSlot);
+
 	/** Owner -> server: throw the held Slag-Flask / Blast-Pack / Pyre-Shaft, or fire the Apex-Breacher */
 	UFUNCTION(Server, Reliable)
 	void ServerUseRaidItem();
@@ -889,6 +897,13 @@ public:
 	int32 EquippedSlot = -1;
 
 	void DoBuildCycle();
+
+	/** Right mouse released: stop aiming down the sight */
+	void DoAimReleased();
+
+	/** Local only: right mouse held with a gun out. The camera zooms by the sight's AimZoom */
+	bool bAimHeld = false;
+	void TickAimZoom();
 	void DoBuildRotate();
 
 	/** The open crate / box / furnace, if it's a loot container */

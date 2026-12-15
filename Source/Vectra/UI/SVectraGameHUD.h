@@ -49,6 +49,9 @@ private:
 	/** Health / food / water, downed and revive bars, wipe timer, abilities (bottom left) */
 	TSharedRef<SWidget> MakeStatusPanel();
 
+	/** Four buttons for the held gun's attachment slots (click one to take that attachment off) */
+	TSharedRef<SWidget> MakeAttachmentRow();
+
 	/** Your team and team invites (top left) */
 	TSharedRef<SWidget> MakeTeamPanel();
 

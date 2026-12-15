@@ -120,6 +120,18 @@ namespace VectraItems
 			MakeItem(TEXT("optic_lens"),      TEXT("Optic Lens"),       10,   FLinearColor(0.50f, 0.75f, 0.90f)),
 			MakeItem(TEXT("servo_motor"),     TEXT("Servo Motor"),      10,   FLinearColor(0.30f, 0.45f, 0.70f)),
 
+			// gun attachments: open the inventory while holding a gun and click one to fit it (Combat/VectraAttachmentTypes.cpp)
+			MakeItem(TEXT("holo_sight"),      TEXT("Holo-Dot Sight"),     5, FLinearColor(0.55f, 0.85f, 0.55f)),
+			MakeItem(TEXT("ranger_scope"),    TEXT("Ranger 3x Scope"),    5, FLinearColor(0.35f, 0.55f, 0.45f)),
+			MakeItem(TEXT("heatseer_scope"),  TEXT("Heat-Seer 6x Scope"), 5, FLinearColor(0.85f, 0.40f, 0.20f)),
+			MakeItem(TEXT("hush_can"),        TEXT("Hush-Can Suppressor"),5, FLinearColor(0.20f, 0.22f, 0.24f)),
+			MakeItem(TEXT("kick_brake"),      TEXT("Kick-Brake"),         5, FLinearColor(0.45f, 0.42f, 0.38f)),
+			MakeItem(TEXT("spin_booster"),    TEXT("Spin-Booster"),       5, FLinearColor(0.60f, 0.50f, 0.30f)),
+			MakeItem(TEXT("fat_mag"),         TEXT("Fat-Mag"),            5, FLinearColor(0.35f, 0.35f, 0.30f)),
+			MakeItem(TEXT("snap_mag"),        TEXT("Snap-Mag"),           5, FLinearColor(0.50f, 0.45f, 0.25f)),
+			MakeItem(TEXT("anchor_grip"),     TEXT("Anchor Grip"),        5, FLinearColor(0.40f, 0.30f, 0.20f)),
+			MakeItem(TEXT("gyro_brace"),      TEXT("Gyro Brace"),         5, FLinearColor(0.30f, 0.45f, 0.65f)),
+
 			// access chips: open outpost vaults (Mk1 opens tier 2 vaults, Mk2 tier 3, Mk3 the volcano core)
 			MakeItem(TEXT("chip_mk1"),        TEXT("Access Chip Mk1"),  5,    FLinearColor(0.30f, 0.70f, 0.85f)),
 			MakeItem(TEXT("chip_mk2"),        TEXT("Access Chip Mk2"),  5,    FLinearColor(0.80f, 0.55f, 0.15f)),
@@ -183,14 +195,14 @@ namespace VectraItems
 			// Common
 			{ TEXT("scrapper_556"), 0 }, { TEXT("rivet_9"), 0 }, { TEXT("skitter"), 0 },
 			{ TEXT("rifle_ammo"), 0 }, { TEXT("steel_nails"), 0 }, { TEXT("shotgun_shells"), 0 }, { TEXT("pistol_ammo"), 0 },
-			{ TEXT("bandage"), 0 }, { TEXT("scrap_battery"), 0 }, { TEXT("wood_helmet"), 0 }, { TEXT("road_sign_vest"), 0 }, { TEXT("hide_vest"), 0 }, { TEXT("hide_pants"), 0 },
+			{ TEXT("bandage"), 0 }, { TEXT("holo_sight"), 0 }, { TEXT("kick_brake"), 0 }, { TEXT("anchor_grip"), 0 }, { TEXT("snap_mag"), 0 }, { TEXT("slag_grenade"), 0 }, { TEXT("scrap_battery"), 0 }, { TEXT("wood_helmet"), 0 }, { TEXT("road_sign_vest"), 0 }, { TEXT("hide_vest"), 0 }, { TEXT("hide_pants"), 0 },
 			// Uncommon
 			{ TEXT("cinder_7"), 1 }, { TEXT("buzzsaw_45"), 1 }, { TEXT("breacher_12"), 1 }, { TEXT("long_line"), 1 }, { TEXT("shrapnel_8"), 1 }, { TEXT("thumper_gl"), 1 },
 			{ TEXT("rifle_ap"), 1 }, { TEXT("slag_shells"), 1 }, { TEXT("arc_cell"), 1 }, { TEXT("grenade_40mm"), 1 },
-			{ TEXT("medical_syringe"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
+			{ TEXT("medical_syringe"), 1 }, { TEXT("ranger_scope"), 1 }, { TEXT("hush_can"), 1 }, { TEXT("spin_booster"), 1 }, { TEXT("fat_mag"), 1 }, { TEXT("shock_grenade"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
 			// Rare
 			{ TEXT("valkyrie_m"), 2 }, { TEXT("jolt_x"), 2 }, { TEXT("vulture_308"), 2 }, { TEXT("deadeye_mk2"), 2 }, { TEXT("slag_hammer"), 2 }, { TEXT("kinetic_0"), 2 },
-			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("suture_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },
+			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("heatseer_scope"), 2 }, { TEXT("gyro_brace"), 2 }, { TEXT("thermite_cluster"), 2 }, { TEXT("suture_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },
 			// Epic
 			{ TEXT("apex_47"), 3 }, { TEXT("rail_spike"), 3 }, { TEXT("overclock_lmg"), 3 }, { TEXT("arc_welder"), 3 }, { TEXT("harpoon_x"), 3 },
 			{ TEXT("apex_overcharger"), 3 }, { TEXT("apex_visor"), 3 }, { TEXT("phoenix_injector"), 3 }, { TEXT("rail_slug"), 3 }, { TEXT("shaped_charge"), 3 }, { TEXT("drop_signal"), 3 },

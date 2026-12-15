@@ -14,6 +14,7 @@
 #include "Combat/VectraAbilityComponent.h"
 #include "Combat/VectraHeroTypes.h"
 #include "Combat/VectraShieldTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 #include "Building/VectraLock.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -349,6 +350,32 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 						.AutoHeight()
 						[
 							WearGrid.ToSharedRef()
+						]
+
+						// attachments on the gun in your hand
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 10.f, 0.f, 4.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Bold", 11))
+							.Text_Lambda([this]()
+							{
+								const UVectraInventoryComponent* Inv = Character.IsValid() ? Character->GetInventory() : nullptr;
+								const int32 Held = Character.IsValid() ? Character->GetSelectedHotbarSlot() : INDEX_NONE;
+								const FName Gun = (Inv && Inv->IsValidSlot(Held)) ? Inv->GetSlot(Held).ItemId : NAME_None;
+								if (!VectraItems::IsWeapon(Gun))
+								{
+									return FText::FromString(TEXT("ATTACHMENTS  -  hold a gun to see its slots"));
+								}
+								return FText::FromString(FString::Printf(TEXT("ATTACHMENTS on %s  -  click an attachment to fit it, click a slot to take it off"),
+									*VectraItems::GetDisplayName(Gun).ToString()));
+							})
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							MakeAttachmentRow()
 						]
 					]
 
@@ -956,6 +983,68 @@ namespace VectraHUD
 	{
 		return UVectraBuildingSubsystem::GetPlayerId(Character);
 	}
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeAttachmentRow()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto HeldGun = [Weak]() -> FVectraItemStack
+	{
+		const UVectraInventoryComponent* Inv = Weak.IsValid() ? Weak->GetInventory() : nullptr;
+		const int32 Held = Weak.IsValid() ? Weak->GetSelectedHotbarSlot() : INDEX_NONE;
+		const FVectraItemStack Stack = (Inv && Inv->IsValidSlot(Held)) ? Inv->GetSlot(Held) : FVectraItemStack();
+		return VectraItems::IsWeapon(Stack.ItemId) ? Stack : FVectraItemStack();
+	};
+
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (int32 ModSlot = 0; ModSlot < VectraAttachments::NumSlots; ++ModSlot)
+	{
+		Row->AddSlot()
+		.AutoWidth()
+		.Padding(FMargin(3.f))
+		[
+			SNew(SBox)
+			.WidthOverride(118.f)
+			.HeightOverride(52.f)
+			[
+				SNew(SButton)
+				.IsEnabled_Lambda([HeldGun]() { return !HeldGun().IsEmpty(); })
+				.ButtonColorAndOpacity_Lambda([HeldGun, ModSlot]()
+				{
+					const FVectraItemStack Gun = HeldGun();
+					const FName Fitted = VectraAttachments::GetFitted(Gun.Mods, ModSlot);
+					return FSlateColor(Fitted.IsNone() ? EmptySlotColor : VectraItems::GetColor(Fitted));
+				})
+				.OnClicked_Lambda([Weak, ModSlot]()
+				{
+					if (Weak.IsValid())
+					{
+						Weak->ServerRemoveAttachment(ModSlot);
+					}
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock)
+					.Font(Font("Regular", 9))
+					.AutoWrapText(true)
+					.Text_Lambda([HeldGun, ModSlot]()
+					{
+						const FVectraItemStack Gun = HeldGun();
+						const FName Fitted = VectraAttachments::GetFitted(Gun.Mods, ModSlot);
+						const FString SlotName = VectraAttachments::GetSlotName(ModSlot);
+						if (Fitted.IsNone())
+						{
+							return FText::FromString(SlotName + TEXT("\n(empty)"));
+						}
+						return FText::FromString(SlotName + TEXT("\n") + VectraItems::GetDisplayName(Fitted).ToString());
+					})
+				]
+			]
+		];
+	}
+	return Row;
 }
 
 TSharedRef<SWidget> SVectraGameHUD::MakeStatusPanel()

@@ -82,8 +82,11 @@ void AVectraCharacter::Tick(float DeltaSeconds)
 	// a little extra FOV when moving fast
 	const float Speed = GetVelocity().Size2D();
 	const float Alpha = FMath::Clamp((Speed - SpeedFOVStart) / FMath::Max(SpeedFOVFull - SpeedFOVStart, 1.f), 0.f, 1.f);
-	const float TargetFOV = BaseFieldOfView + SpeedFOVBoost * Alpha;
-	FirstPersonCameraComponent->SetFieldOfView(FMath::FInterpTo(FirstPersonCameraComponent->FieldOfView, TargetFOV, DeltaSeconds, 6.f));
+	// aiming down a sight divides it (CameraZoom is set by the gun code) and snaps in faster
+	const float Zoom = FMath::Max(1.f, CameraZoom);
+	const float TargetFOV = (BaseFieldOfView + SpeedFOVBoost * Alpha) / Zoom;
+	const float InterpSpeed = (Zoom > 1.f || FirstPersonCameraComponent->FieldOfView < BaseFieldOfView - 1.f) ? 14.f : 6.f;
+	FirstPersonCameraComponent->SetFieldOfView(FMath::FInterpTo(FirstPersonCameraComponent->FieldOfView, TargetFOV, DeltaSeconds, InterpSpeed));
 }
 
 bool AVectraCharacter::CanJumpInternal_Implementation() const

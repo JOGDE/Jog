@@ -5,6 +5,7 @@
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Combat/VectraShieldTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 #include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
@@ -192,6 +193,8 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 			CreateGameHUD();
 		}
 
+		TickAimZoom();
+
 		// first person arms animation for the current weapon
 		if (CurrentWeapon && GetFirstPersonMesh()->GetAnimClass() != CurrentWeapon->GetFirstPersonAnimInstanceClass())
 		{
@@ -284,6 +287,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 
 		// Building
 		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildCycle);
+		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Completed, this, &AShooterCharacter::DoAimReleased);
 		EnhancedInputComponent->BindAction(VectraBuildRotateAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildRotate);
 
 		// Characters, locks and teams
@@ -1360,6 +1364,11 @@ void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* Sl
 		{
 			ServerEquipArmor(Index);
 		}
+		// an attachment goes on the gun in your hand
+		else if (!ContainerInventory && VectraAttachments::Find(SlotInventory->GetSlot(Index).ItemId))
+		{
+			ServerFitAttachment(Index);
+		}
 		else if (ContainerInventory)
 		{
 			// you -> container
@@ -1571,7 +1580,9 @@ void AShooterCharacter::RefreshEquippedWeapon()
 
 	if (WantedClass && WantedClass->IsChildOf(AShooterWeapon::StaticClass()))
 	{
-		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot || CurrentWeapon->GetGunItem() != WantedItem;
+		const int32 WantedMods = Inventory->GetSlot(SelectedHotbarSlot).Mods;
+		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot || CurrentWeapon->GetGunItem() != WantedItem
+			|| CurrentWeapon->GetGunMods() != WantedMods;
 		if (!CurrentWeapon || CurrentWeapon->GetClass() != WantedClass)
 		{
 			EquipWeaponClass(WantedClass);
@@ -1583,7 +1594,7 @@ void AShooterCharacter::RefreshEquippedWeapon()
 			GetWorldTimerManager().ClearTimer(ReloadTimer);
 			CurrentWeapon->SetReloading(false);
 			EquippedSlot = SelectedHotbarSlot;
-			CurrentWeapon->ApplyGunStats(WantedItem);   // magazine, fire rate, damage and recoil pattern of this gun
+			CurrentWeapon->ApplyGunStats(WantedItem, WantedMods);   // magazine, fire rate, damage and recoil pattern of this gun, plus its attachments
 			CurrentWeapon->SetInventoryAmmo(Inventory->GetSlot(SelectedHotbarSlot).Loaded);
 		}
 	}
@@ -1679,10 +1690,34 @@ void AShooterCharacter::DoBuildCycle()
 		return;
 	}
 
+	// right mouse with a gun out aims down the sight (attachments set the zoom)
+	if (CurrentWeapon && !bInventoryOpen && !IsDead() && !IsDowned())
+	{
+		bAimHeld = true;
+		return;
+	}
+
 	if (BuildComponent && !bInventoryOpen)
 	{
 		BuildComponent->HandleCycle();
 	}
+}
+
+void AShooterCharacter::DoAimReleased()
+{
+	bAimHeld = false;
+}
+
+void AShooterCharacter::TickAimZoom()
+{
+	const bool bAiming = bAimHeld && CurrentWeapon && !bInventoryOpen && !IsDead() && !IsDowned();
+	if (!bAiming)
+	{
+		bAimHeld = false;
+	}
+
+	// iron sights give a little zoom; a sight or scope gives its own. AVectraCharacter::Tick applies it to the camera
+	CameraZoom = bAiming ? FMath::Max(1.15f, CurrentWeapon->GetAimZoom()) : 1.0f;
 }
 
 void AShooterCharacter::DoBuildRotate()
@@ -1816,6 +1851,16 @@ void AShooterCharacter::ClientSetRooted_Implementation(float Seconds)
 			WeakMove->SetMovementMode(MOVE_Walking);
 		}
 	}), Seconds, false);
+}
+
+void AShooterCharacter::ServerFitAttachment_Implementation(int32 Index)
+{
+	VectraAttachments::ServerAttach(this, Index);
+}
+
+void AShooterCharacter::ServerRemoveAttachment_Implementation(int32 ModSlot)
+{
+	VectraAttachments::ServerDetach(this, ModSlot);
 }
 
 void AShooterCharacter::ServerUseRaidItem_Implementation()

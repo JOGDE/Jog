@@ -32,6 +32,7 @@ struct FVectraThrownStats
 	float BurnSeconds = 0.f;    // > 0: sets a fire instead of (or after) the blast
 	float BurnBuildingDps = 0.f; // to wood/twig pieces and wooden deployables
 	float BurnPlayerDps = 0.f;  // 100-HP scale
+	float StunSeconds = 0.f;    // > 0: players caught in the blast are locked in place this long (Shock Grenade)
 	FVector Scale = FVector(0.2f);
 	FLinearColor Color = FLinearColor::Gray;
 };

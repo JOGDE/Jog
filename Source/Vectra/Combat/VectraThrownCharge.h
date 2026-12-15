@@ -41,6 +41,8 @@ protected:
 	UFUNCTION()
 	void OnBounced(const FHitResult& Hit, const FVector& ImpactVelocity);
 
+	virtual void Explode() override;
+
 	void StartBurning();
 	void BurnTick();
 

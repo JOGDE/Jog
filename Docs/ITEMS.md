@@ -169,6 +169,35 @@ Hold one and click to use it, like a bandage. You need a shield vest on. Test: `
 | Phoenix Injector | Epic | Full HP and full shield over 6 s, plus food and water |
 | Tinned Stew, Trail Bar, Field Ration, Water Flask | | Food and water |
 
+## Attachments (Jonah approved 2026-12-15; names and numbers are Claude's first pass)
+
+Every gun has four slots: **sight, muzzle, magazine, grip**. Hold the gun, open the inventory and click an attachment to fit it (it swaps out whatever was in that slot). The row of four buttons under your worn armor shows the held gun's slots; click one to take that attachment off. Attachments stay on the gun when it's moved, dropped, looted or saved, and the Arc-Shredder gives them back when it shreds the gun. **Right mouse with a gun out aims**: the view zooms 1.15x with iron sights, or by the sight's zoom.
+
+| Attachment | Slot | Rarity | Effect | Fits | Craft |
+| --- | --- | --- | --- | --- | --- |
+| Holo-Dot Sight | Sight | Common | 1.4x zoom | Every gun | WB1, BP 75 |
+| Ranger 3x Scope | Sight | Uncommon | 3x zoom | Rifles, marksman guns, launchers | WB2, BP 200 |
+| Heat-Seer 6x Scope | Sight | Rare | 6x zoom (thermal look later, Astra) | Marksman guns | WB3, BP 500 |
+| Hush-Can Suppressor | Muzzle | Uncommon | Shots heard 70% less far, -5% damage, -10% recoil | Pistol, SMGs, rifles, marksman | WB2, BP 200 |
+| Kick-Brake | Muzzle | Common | -25% recoil | Pistol, SMGs, shotguns, rifles, marksman | WB1, BP 75 |
+| Spin-Booster | Muzzle | Uncommon | +12% fire rate, -5% damage | Pistol, SMGs, rifles | WB2, BP 250 |
+| Fat-Mag | Magazine | Uncommon | +50% magazine, 15% slower reload | Pistol, SMGs, rifles, marksman, energy | WB2, BP 250 |
+| Snap-Mag | Magazine | Common | 30% faster reload | Also shotguns | WB1, BP 100 |
+| Anchor Grip | Grip | Common | -15% recoil | SMGs, shotguns, rifles, marksman, energy | WB1, BP 100 |
+| Gyro Brace | Grip | Rare | -30% recoil | Rifles, marksman, energy | WB3, BP 500 |
+
+Gun families: pistol = Skitter. SMGs = Rivet-9, Buzzsaw-45. Shotguns = Breacher-12, Shrapnel-8, Slag-Hammer. Rifles = Scrapper, Cinder-7, Valkyrie-M, Apex-47, both Overclocks. Marksman = Long-Line, Vulture, Deadeye, Kinetic-0, both Rail-Spikes. Energy = Jolt-X, both Arc-Welders. Launchers = Thumper-GL, Harpoon-X. Recoil stays a fixed pattern; attachments only scale it. Code: `Combat/VectraAttachmentTypes.cpp`. Test: `Vectra.GiveAttachmentKit`, `Vectra.GunStats`.
+
+## Grenades (Jonah approved 2026-12-15)
+
+Hold one and click to throw, like the Slag-Flask. They're for fighting players and do little to walls.
+
+| Grenade | Rarity | What it does | Craft |
+| --- | --- | --- | --- |
+| Slag Grenade | Common | Bounces, blows after 3 s: up to 80 damage in 3.5 m | WB1: 20 Blast Powder, 30 Iron Shards, 2 Cloth (BP 75) |
+| Shock Grenade | Uncommon | Sticks to what it hits, 1.5 s later: 35 damage and everyone within 3 m is locked in place for 1.25 s | WB2, makes 2: 10 Blast Powder, 1 Circuit Board, 25 Iron Shards (BP 150) |
+| Thermite Cluster | Rare | Bounces, then burns a 2.6 m patch for 8 s (18 damage a second to players, slowly burns wood) | WB2: 40 Brimstone, 30 Charcoal, 25 Iron Shards, 5 Cloth (BP 200) |
+
 ## Explosives (raiding)
 
 | Charge | Rarity | Fuse | Building damage | To break a wall |
@@ -210,8 +239,8 @@ Within a container, Jonah's drop percentages are used as weights, so the relativ
 Nothing from the design was dropped. These parts aren't in the game yet, and each has a recommendation:
 
 1. **Shields**: done (see Shields above). Jonah approved the recommendations on 2026-12-15 ("go with your picks"); items 2-7 below follow, in order.
-2. **Attachments** (all of them, plus the compatibility rules). Guns have no attachment slots yet. *Recommendation:* add them next as their own task: sights, muzzle, mag, grip. The Vulture's thermal scope and the Long-Line's 3x come with it.
-3. **Grenades** (Slag, Shock, Thermite Cluster). Throwing now exists (the airdrop signal uses it). *Recommendation:* add all three next; they're quick to build on that.
+2. **Attachments**: done (see Attachments above). Your loot sheet's compatibility rules weren't in the doc I had, so the "Fits" column is my guess. Send the sheet if it differs.
+3. **Grenades**: done (see Grenades above).
 4. **Utility vs. abilities.** Grapple Fuel Canister overlaps Vex's grapple, the Deployable Jump-Pad overlaps a character ability, and the Magnetic Grapple Harness and Overdrive Jetpack are movement (Astra's area). *Recommendation:* make Grapple Fuel a "refill your tactical cooldown" item and leave out the Jump-Pad, Harness and Jetpack so the characters stay special. Jetpack only if you want it, done with Astra.
 5. **Special gun tricks:** Jolt-X HUD disrupt, Valkyrie less recoil when moving, Rail-Spike pierce, Overclock spin-up, Arc-Welder chain beam, Harpoon tether, Kinetic-0 recoil jump, Cinder-7 burn, Apex-47 mid-air accuracy, and the legendary versions' extras. They have their stats and recoil now. *Recommendation:* add the tricks one gun at a time after you've played them.
 6. **Adrenaline Pen sprint boost** touches movement (Astra). *Recommendation:* add it as a 5 s speed buff with Astra.

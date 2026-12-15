@@ -108,6 +108,13 @@ protected:
 	UPROPERTY(ReplicatedUsing=OnRep_GunItem)
 	FName GunItem;
 
+	/** Attachments fitted (packed, see Combat/VectraAttachmentTypes.h). Changes stats on top of the gun table */
+	UPROPERTY(ReplicatedUsing=OnRep_GunItem)
+	int32 GunMods = 0;
+
+	/** From the sight: field of view is divided by this while aiming */
+	float AimZoom = 1.0f;
+
 	UFUNCTION()
 	void OnRep_GunItem();
 
@@ -247,9 +254,11 @@ public:
 	void SetBullets(int32 Count);
 
 	/** Server (and owner, through replication): becomes this gun item, taking its magazine, fire rate, damage and recoil pattern */
-	void ApplyGunStats(FName Item);
+	void ApplyGunStats(FName Item, int32 Mods = 0);
 
 	FName GetGunItem() const { return GunItem; }
+	int32 GetGunMods() const { return GunMods; }
+	float GetAimZoom() const { return AimZoom; }
 	float GetReloadTime() const { return ReloadTime; }
 
 	void SetReloading(bool bNew) { bReloading = bNew; }

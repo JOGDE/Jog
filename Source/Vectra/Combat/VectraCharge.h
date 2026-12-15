@@ -59,7 +59,7 @@ protected:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
 
-	void Explode();
+	virtual void Explode();
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastBoom(const FVector& Location, float Radius);

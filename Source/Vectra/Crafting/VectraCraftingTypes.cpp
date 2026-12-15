@@ -146,6 +146,18 @@ namespace VectraCrafting
 			R(TEXT("Weapons"), TEXT("proto_rail_spike"), 1, 3, 60.f, { {TEXT("rail_spike"), 1}, {TEXT("servo_motor"), 2}, {TEXT("tech_trash"), 3}, {TEXT("lava_glass"), 5}, {TEXT("scrap"), 400} }, 1500),
 			R(TEXT("Weapons"), TEXT("vented_overclock"), 1, 3, 60.f, { {TEXT("overclock_lmg"), 1}, {TEXT("gears"), 3}, {TEXT("servo_motor"), 2}, {TEXT("lava_glass"), 3}, {TEXT("scrap"), 400} }, 1500),
 			R(TEXT("Weapons"), TEXT("hyper_arc_welder"), 1, 3, 60.f, { {TEXT("arc_welder"), 1}, {TEXT("tech_trash"), 4}, {TEXT("servo_motor"), 2}, {TEXT("lava_glass"), 5}, {TEXT("scrap"), 400} }, 1500),
+
+			// attachments (Combat/VectraAttachmentTypes.cpp says what each one does and which guns take it)
+			R(TEXT("Attachments"), TEXT("holo_sight"),    1, 1,  8.f, { {TEXT("metal_fragments"), 75}, {TEXT("alloy_plate"), 1}, {TEXT("scrap"), 10} }, 75),
+			R(TEXT("Attachments"), TEXT("kick_brake"),    1, 1,  8.f, { {TEXT("metal_fragments"), 75}, {TEXT("metal_pipe"), 1} }, 75),
+			R(TEXT("Attachments"), TEXT("anchor_grip"),   1, 1,  8.f, { {TEXT("wood"), 50}, {TEXT("metal_fragments"), 40}, {TEXT("alloy_plate"), 1} }, 100),
+			R(TEXT("Attachments"), TEXT("snap_mag"),      1, 1,  8.f, { {TEXT("metal_fragments"), 60}, {TEXT("spring_coil"), 1} }, 100),
+			R(TEXT("Attachments"), TEXT("ranger_scope"),  1, 2, 12.f, { {TEXT("hq_metal"), 5}, {TEXT("optic_lens"), 1}, {TEXT("metal_pipe"), 1} }, 200),
+			R(TEXT("Attachments"), TEXT("hush_can"),      1, 2, 12.f, { {TEXT("hq_metal"), 6}, {TEXT("metal_pipe"), 1}, {TEXT("cloth"), 20} }, 200),
+			R(TEXT("Attachments"), TEXT("spin_booster"),  1, 2, 12.f, { {TEXT("hq_metal"), 5}, {TEXT("metal_pipe"), 1}, {TEXT("spring_coil"), 1} }, 250),
+			R(TEXT("Attachments"), TEXT("fat_mag"),       1, 2, 12.f, { {TEXT("hq_metal"), 5}, {TEXT("spring_coil"), 2} }, 250),
+			R(TEXT("Attachments"), TEXT("heatseer_scope"),1, 3, 20.f, { {TEXT("hq_metal"), 10}, {TEXT("optic_lens"), 2}, {TEXT("tech_trash"), 2}, {TEXT("lava_glass"), 1} }, 500),
+			R(TEXT("Attachments"), TEXT("gyro_brace"),    1, 3, 20.f, { {TEXT("hq_metal"), 10}, {TEXT("servo_motor"), 1}, {TEXT("gears"), 1} }, 500),
 		};
 
 		// the raid and base defense set lives in its own file (Combat/VectraRaidTypes.cpp)
