@@ -145,6 +145,7 @@ namespace VectraCrafting
 		{
 		case 1:  return TEXT("Workbench");
 		case 2:  return TEXT("The Rig-Bench");
+		case 3:  return TEXT("Kinetic Forge");
 		default: return FString::Printf(TEXT("Workbench Level %d"), Level);
 		}
 	}

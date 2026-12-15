@@ -47,7 +47,7 @@ namespace VectraCrafting
 	/** "100 Wood, 75 Metal Fragments" */
 	VECTRA_API FString DescribeCost(const FVectraRecipe& Recipe);
 
-	/** What each workbench level is called in game: 1 Workbench, 2 The Rig-Bench, 3 Workbench Level 3 */
+	/** What each workbench level is called in game: 1 Workbench, 2 The Rig-Bench, 3 Kinetic Forge */
 	VECTRA_API FString GetBenchName(int32 Level);
 
 	/** Recipe index that makes this item (INDEX_NONE if it can't be crafted) */
