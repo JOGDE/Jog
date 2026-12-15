@@ -26,6 +26,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Shooter")
 	TSubclassOf<UShooterUI> ShooterUIClass;
 
+	/** The template's team score counter (off: it covers the compass) */
+	UPROPERTY(EditAnywhere, Category="Shooter")
+	bool bShowTemplateScore = false;
+
 	/** Pointer to the UI widget */
 	TObjectPtr<UShooterUI> ShooterUI;
 
