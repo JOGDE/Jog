@@ -9,6 +9,7 @@
 
 class AVectraBuildingPiece;
 class APawn;
+class APlayerState;
 
 /**
  *  Runs on every machine. Clients use it to snap and colour the placement preview;
@@ -58,10 +59,25 @@ public:
 
 	// ---------- privilege ----------
 
-	/** True if a tool cupboard nearby belongs to someone else */
+	/** True if a tool cupboard nearby belongs to someone else (you, or a teammate, aren't on it) */
 	bool IsBuildingBlocked(const FVector& Location, const FString& PlayerId) const;
 
-	bool CanUseDoor(const AVectraBuildingPiece* Door, const FString& PlayerId) const;
+	/** True if a tool cupboard nearby has you (or a teammate) on it */
+	bool HasBuildingPrivilege(const FVector& Location, const FString& PlayerId) const;
+
+	/** Authorized on this cupboard, directly or through a teammate (Jonah: team members get TC access) */
+	bool IsAuthorizedOnCupboard(const AVectraBuildingPiece* Cupboard, const FString& PlayerId) const;
+
+	// ---------- upkeep and decay ----------
+
+	/** Seconds between upkeep payments / decay steps (server) */
+	static constexpr float UpkeepInterval = 600.f;
+
+	/** What a building costs per day, summed per item */
+	void GetUpkeepPerDay(int32 BuildingId, TMap<FName, float>& OutCost) const;
+
+	/** "Upkeep: 120 Wood, 45 Stone per day\nProtected for 14h" (works on clients for the TC window) */
+	FString DescribeUpkeep(int32 BuildingId) const;
 
 	// ---------- stability ----------
 
@@ -70,10 +86,19 @@ public:
 
 	/** A stable id for a player (used for cupboard authorization) */
 	static FString GetPlayerId(const APawn* Pawn);
+	static FString GetPlayerIdFromState(const APlayerState* PlayerState);
 
 protected:
 
 	void RunStabilityChecks();
+
+	/** Server: every UpkeepInterval, cupboards pay upkeep; buildings that can't pay decay */
+	void RunUpkeep();
+
+	FTimerHandle UpkeepTimer;
+
+	/** Fractions of an item owed by each building, carried to the next payment */
+	TMap<int32, TMap<FName, float>> UpkeepDebt;
 
 	const TArray<TWeakObjectPtr<AVectraBuildingPiece>>* GetBuilding(int32 BuildingId) const;
 

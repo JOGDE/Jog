@@ -32,6 +32,9 @@ struct FVectraDeployableInfo
 	UClass* Class = nullptr;
 	FVector HalfExtent = FVector(50.f);   // footprint box used for the placement check
 	FVector CentreOffset = FVector(0.f, 0.f, 50.f);
+
+	/** Passed to the actor when placed (workbench level, box size...) */
+	int32 Variant = 0;
 };
 
 namespace VectraCrafting

@@ -145,6 +145,17 @@ void AVectraResourceNode::BuildVisuals()
 		}
 		break;
 
+	case EVectraNodeType::BerryBush:
+		Set(Body, GSphere, FVector(0, 0, 45), FVector(1.1f, 1.1f, 0.9f));
+		Set(Top, GSphere, FVector(12, -8, 80), FVector(0.45f, 0.45f, 0.35f));
+		BodyColor = FLinearColor(0.10f, 0.32f, 0.10f);
+		TopColor = FLinearColor(0.55f, 0.08f, 0.25f);   // berries
+		Body->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+		Body->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Body->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+		Body->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		break;
+
 	case EVectraNodeType::Hemp:
 		Set(Body, GCylinder, FVector(0, 0, 55), FVector(0.25f, 0.25f, 1.1f));
 		Set(Top, GSphere, FVector(0, 0, 115), FVector(0.7f, 0.7f, 0.5f));
@@ -255,7 +266,7 @@ void AVectraResourceNode::GiveTo(AShooterCharacter* User, FName Item, int32 Amou
 
 int32 AVectraResourceNode::Gather(AShooterCharacter* User, const FVectraToolStats& Tool, const FVector& HitPoint)
 {
-	if (!HasAuthority() || Remaining <= 0 || NodeType == EVectraNodeType::Hemp)
+	if (!HasAuthority() || Remaining <= 0 || VectraGather::IsPickable(NodeType))
 	{
 		return 0;
 	}
@@ -336,16 +347,16 @@ void AVectraResourceNode::Tick(float DeltaSeconds)
 
 FText AVectraResourceNode::GetInteractPrompt() const
 {
-	if (NodeType == EVectraNodeType::Hemp)
+	if (VectraGather::IsPickable(NodeType))
 	{
-		return FText::FromString(TEXT("[E] Pick Hemp"));
+		return FText::FromString(FString::Printf(TEXT("[E] Pick %s"), *VectraGather::GetNodeName(NodeType).ToString()));
 	}
 	return FText::GetEmpty();
 }
 
 void AVectraResourceNode::OnInteract(AShooterCharacter* User)
 {
-	if (NodeType != EVectraNodeType::Hemp || Remaining <= 0 || !HasAuthority())
+	if (!VectraGather::IsPickable(NodeType) || Remaining <= 0 || !HasAuthority())
 	{
 		return;
 	}

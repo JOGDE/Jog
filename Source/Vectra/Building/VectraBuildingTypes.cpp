@@ -67,6 +67,44 @@ namespace VectraBuild
 		}
 	}
 
+	bool GetUpkeepPerDay(EVectraPieceType Type, EVectraBuildGrade Grade, FName& OutItem, float& OutPerDay)
+	{
+		if (Type == EVectraPieceType::ToolCupboard)
+		{
+			return false;
+		}
+
+		int32 Amount = 0;
+		if (Type == EVectraPieceType::Door)
+		{
+			GetPlaceCost(Type, OutItem, Amount);
+		}
+		else if (Grade == EVectraBuildGrade::Twig)
+		{
+			return false;
+		}
+		else
+		{
+			GetUpgradeCost(Type, Grade, OutItem, Amount);
+		}
+
+		OutPerDay = Amount * 0.1f;
+		return !OutItem.IsNone() && OutPerDay > 0.f;
+	}
+
+	float GetDecayHours(EVectraBuildGrade Grade)
+	{
+		switch (Grade)
+		{
+		case EVectraBuildGrade::Twig:    return 1.f;
+		case EVectraBuildGrade::Wood:    return 3.f;
+		case EVectraBuildGrade::Stone:   return 5.f;
+		case EVectraBuildGrade::Metal:   return 8.f;
+		case EVectraBuildGrade::Armored: return 12.f;
+		default:                         return 3.f;
+		}
+	}
+
 	void GetPlaceCost(EVectraPieceType Type, FName& OutItem, int32& OutAmount)
 	{
 		OutItem = TEXT("wood");

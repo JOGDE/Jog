@@ -4,6 +4,7 @@
 #include "Building/VectraCollisionBoxes.h"
 #include "Crafting/VectraDeployable.h"
 #include "Building/VectraBuildingSubsystem.h"
+#include "Inventory/VectraInventoryComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -21,7 +22,17 @@ AVectraBuildingPiece::AVectraBuildingPiece()
 	bReplicates = true;
 	SetReplicatingMovement(false);
 
+	// 300 players and thousands of pieces: a piece only sends anything when it changes
+	// (FlushNetDormancy wakes it), and only to players within 400 m
+	NetDormancy = DORM_DormantAll;
+	SetNetCullDistanceSquared(FMath::Square(40000.f));
+	SetNetUpdateFrequency(2.f);
+
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	// tool cupboard upkeep storage (switched off for every other piece in InitFromPlacement)
+	UpkeepInventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("UpkeepInventory"));
+	UpkeepInventory->NumSlots = 24;
 
 	Shape = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Shape"));
 	Shape->SetupAttachment(RootComponent);
@@ -70,6 +81,7 @@ void AVectraBuildingPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(AVectraBuildingPiece, PlacedBy);
 	DOREPLIFETIME(AVectraBuildingPiece, bDoorOpen);
 	DOREPLIFETIME(AVectraBuildingPiece, AuthorizedPlayers);
+	DOREPLIFETIME(AVectraBuildingPiece, LockVisual);
 }
 
 void AVectraBuildingPiece::InitFromPlacement(const FVectraBuildPlacement& Placement, const FString& PlayerId)
@@ -88,6 +100,12 @@ void AVectraBuildingPiece::InitFromPlacement(const FVectraBuildPlacement& Placem
 	{
 		AuthorizedPlayers.AddUnique(PlayerId);
 	}
+	else
+	{
+		// only the cupboard stores anything
+		UpkeepInventory->NumSlots = 1;
+		UpkeepInventory->SetIsReplicated(false);
+	}
 }
 
 FVectraBuildPlacement AVectraBuildingPiece::GetPlacement() const
@@ -104,9 +122,19 @@ FVectraBuildPlacement AVectraBuildingPiece::GetPlacement() const
 
 void AVectraBuildingPiece::BeginPlay()
 {
+	// size the cupboard storage before the component's own BeginPlay (inside Super::BeginPlay)
+	UpkeepInventory->NumSlots = (PieceType == EVectraPieceType::ToolCupboard) ? 24 : 1;
+
 	Super::BeginPlay();
 
 	RebuildVisuals();
+	OnRep_LockVisual();
+
+	// the cupboard is dormant like every piece: wake it when its storage changes so clients see it
+	if (HasAuthority() && PieceType == EVectraPieceType::ToolCupboard)
+	{
+		UpkeepInventory->OnInventoryChanged.AddWeakLambda(this, [this]() { FlushNetDormancy(); });
+	}
 
 	if (UVectraBuildingSubsystem* Subsystem = GetWorld()->GetSubsystem<UVectraBuildingSubsystem>())
 	{
@@ -124,6 +152,12 @@ void AVectraBuildingPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		if (HasAuthority() && EndPlayReason == EEndPlayReason::Destroyed)
 		{
 			Subsystem->RequestStabilityCheck(BuildingId);
+
+			// a broken cupboard spills its upkeep resources
+			if (PieceType == EVectraPieceType::ToolCupboard)
+			{
+				VectraDeploy::DropContents(this, UpkeepInventory, TEXT("Tool Cupboard"));
+			}
 			VectraDeploy::RequestSupportChecksNear(GetWorld(), GetActorLocation(), 500.f);
 		}
 	}
@@ -296,6 +330,88 @@ void AVectraBuildingPiece::ApplyDoorState()
 	DoorHinge->SetRelativeRotation(FRotator(0.f, bDoorOpen ? 95.f : 0.f, 0.f));
 }
 
+void AVectraBuildingPiece::SetDoorOpen(bool bOpen)
+{
+	if (HasAuthority() && PieceType == EVectraPieceType::Door)
+	{
+		bDoorOpen = bOpen;
+		ApplyDoorState();
+		FlushNetDormancy();
+	}
+}
+
+void AVectraBuildingPiece::OnRep_LockVisual()
+{
+	// the lock sits on the door panel, by the handle, on both faces
+	if (PieceType == EVectraPieceType::Door)
+	{
+		VectraLocks::UpdateLockMesh(this, DoorPanel, LockMesh, FVector(0.38f, 0.f, -0.04f), LockVisual);
+		if (LockMesh && LockVisual != 0)
+		{
+			// the door panel is a scaled cube: divide it out so the lock is 10 x 14 x 10-18 cm and pokes through both faces
+			const FVector Panel = DoorPanel->GetRelativeScale3D();
+			LockMesh->SetRelativeScale3D(FVector(0.10f / Panel.X, 0.14f / Panel.Y, (LockVisual == 1 ? 0.10f : 0.18f) / Panel.Z));
+		}
+	}
+}
+
+void AVectraBuildingPiece::OnLockChanged()
+{
+	LockVisual = VectraLocks::GetVisual(Lock);
+	OnRep_LockVisual();
+	FlushNetDormancy();
+}
+
+bool AVectraBuildingPiece::CanAttachLock(const AShooterCharacter* User, FString& OutReason) const
+{
+	if (PieceType != EVectraPieceType::Door)
+	{
+		OutReason = TEXT("Locks go on doors and boxes");
+		return false;
+	}
+
+	const UVectraBuildingSubsystem* Subsystem = GetWorld() ? GetWorld()->GetSubsystem<UVectraBuildingSubsystem>() : nullptr;
+	if (Subsystem && Subsystem->IsBuildingBlocked(GetActorLocation(), UVectraBuildingSubsystem::GetPlayerId(User)))
+	{
+		OutReason = TEXT("Building blocked: someone else's tool cupboard");
+		return false;
+	}
+	return true;
+}
+
+void AVectraBuildingPiece::ApplyDecay(float Amount)
+{
+	if (!HasAuthority() || Health <= 0.f || Amount <= 0.f)
+	{
+		return;
+	}
+
+	Health -= Amount;
+	FlushNetDormancy();
+	if (Health <= 0.f)
+	{
+		Destroy();
+	}
+}
+
+void AVectraBuildingPiece::SetHealthDirect(float NewHealth)
+{
+	if (HasAuthority())
+	{
+		Health = FMath::Clamp(NewHealth, 1.f, GetMaxHealth());
+		FlushNetDormancy();
+	}
+}
+
+void AVectraBuildingPiece::ClearAuthorized()
+{
+	if (HasAuthority())
+	{
+		AuthorizedPlayers.Reset();
+		FlushNetDormancy();
+	}
+}
+
 void AVectraBuildingPiece::UpgradeTo(EVectraBuildGrade NewGrade)
 {
 	if (!HasAuthority())
@@ -306,6 +422,7 @@ void AVectraBuildingPiece::UpgradeTo(EVectraBuildGrade NewGrade)
 	Grade = NewGrade;
 	Health = GetMaxHealth();
 	RebuildVisuals();
+	FlushNetDormancy();
 }
 
 void AVectraBuildingPiece::SetAuthorized(const FString& PlayerId, bool bAuthorized)
@@ -323,18 +440,27 @@ void AVectraBuildingPiece::SetAuthorized(const FString& PlayerId, bool bAuthoriz
 	{
 		AuthorizedPlayers.Remove(PlayerId);
 	}
+	FlushNetDormancy();
 }
 
 FText AVectraBuildingPiece::GetInteractPrompt() const
 {
 	if (PieceType == EVectraPieceType::Door)
 	{
-		return FText::FromString(bDoorOpen ? TEXT("[E] Close Door") : TEXT("[E] Open Door"));
+		FString Text = bDoorOpen ? TEXT("[E] Close Door") : TEXT("[E] Open Door");
+		switch (LockVisual)
+		{
+		case 1: Text += TEXT("  (key lock)  [L] lock menu"); break;
+		case 2: Text += TEXT("  (code lock, open)  [L] lock menu"); break;
+		case 3: Text += TEXT("  (code lock, locked)  [L] lock menu"); break;
+		default: break;
+		}
+		return FText::FromString(Text);
 	}
 
 	if (PieceType == EVectraPieceType::ToolCupboard)
 	{
-		return FText::FromString(FString::Printf(TEXT("[E] Tool Cupboard: authorize / clear yourself  (%d authorized)"), AuthorizedPlayers.Num()));
+		return FText::FromString(FString::Printf(TEXT("[E] Tool Cupboard: open (authorized) or authorize yourself  (%d on the list)"), AuthorizedPlayers.Num()));
 	}
 
 	return FText::GetEmpty();
@@ -352,18 +478,36 @@ void AVectraBuildingPiece::OnInteract(AShooterCharacter* User)
 
 	if (PieceType == EVectraPieceType::Door)
 	{
-		// doors in a base with a tool cupboard only open for authorized players
-		if (Subsystem && !Subsystem->CanUseDoor(this, PlayerId))
+		// Rust-style: an unlocked door opens for anyone, a locked one only for whoever the lock lets in
+		if (!VectraLocks::CanPass(Lock, User))
 		{
+			if (Lock.Type == VectraLocks::Code)
+			{
+				User->ClientOpenLockPanel(this, false);
+			}
+			else
+			{
+				User->ClientNotice(TEXT("Locked: you need the key"));
+			}
 			return;
 		}
 
 		bDoorOpen = !bDoorOpen;
 		ApplyDoorState();
+		FlushNetDormancy();
 	}
 	else if (PieceType == EVectraPieceType::ToolCupboard)
 	{
-		SetAuthorized(PlayerId, !IsAuthorized(PlayerId));
+		// on the list (or a teammate is): open the upkeep storage. Otherwise put yourself on the list
+		if (Subsystem && Subsystem->IsAuthorizedOnCupboard(this, PlayerId))
+		{
+			User->StartLooting(this);
+		}
+		else
+		{
+			SetAuthorized(PlayerId, true);
+			User->ClientNotice(TEXT("Authorized on the tool cupboard"));
+		}
 	}
 }
 
@@ -392,6 +536,7 @@ float AVectraBuildingPiece::TakeDamage(float Damage, struct FDamageEvent const& 
 
 	const float Applied = Damage * Scale;
 	Health -= Applied;
+	FlushNetDormancy();
 
 	if (Health <= 0.f)
 	{

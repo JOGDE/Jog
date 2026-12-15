@@ -44,7 +44,10 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	//~ IVectraDeployable
-	virtual FName GetDeployItem() const override { return TEXT("workbench1"); }
+	virtual FName GetDeployItem() const override;
+	virtual void InitDeployed(int32 Variant, const FString& PlacerId) override;
+	virtual int32 GetDeployVariant() const override { return Level; }
+	virtual void SetDeployHealth(float NewHealth) override { Health = NewHealth; }
 	virtual float GetDeployHealth() const override { return Health; }
 	virtual float GetDeployMaxHealth() const override { return VectraDeploy::MaxHealth; }
 	virtual void ScheduleSupportCheck() override;

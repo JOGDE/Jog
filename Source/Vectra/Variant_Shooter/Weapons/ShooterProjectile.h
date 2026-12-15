@@ -75,6 +75,12 @@ protected:
 	/** Timer to handle deferred destruction of this projectile */
 	FTimerHandle DestructionTimer;
 
+	/** Gun table damage (100-HP scale). Negative = use HitDamage */
+	float DamageOverride = -1.0f;
+
+	/** The surface we hit, for headshots */
+	FHitResult ImpactHit;
+
 public:	
 
 	/** Constructor */
@@ -82,6 +88,9 @@ public:
 
 	/** True for grenades and other explosive rounds (they wreck buildings, bullets barely scratch them) */
 	bool IsExplosive() const { return bExplodeOnHit; }
+
+	/** Server, before spawning finishes: damage on the 100-HP scale from the gun table (replaces HitDamage) */
+	void SetDamageOverride(float InDamage) { DamageOverride = InDamage; }
 
 protected:
 	

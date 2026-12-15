@@ -148,6 +148,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vectra|Mantle", meta=(Units="s"))
 	float MantleOverTime = 0.12f;
 
+	/** Set while downed: caps every speed and blocks jumping (0 = off). Set on server and owner alike */
+	float DownedSpeedCap = 0.f;
+
 	// ---------- Input state (set by the character, sent in saved moves) ----------
 
 	bool bWantsToSprint = false;

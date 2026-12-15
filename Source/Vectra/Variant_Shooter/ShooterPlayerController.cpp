@@ -7,8 +7,12 @@
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "ShooterCharacter.h"
 #include "ShooterBulletCounterUI.h"
+#include "Crafting/VectraSleepingBag.h"
+#include "World/VectraSaveSubsystem.h"
+#include "Building/VectraBuildingSubsystem.h"
 #include "Vectra.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
@@ -133,7 +137,35 @@ void AShooterPlayerController::OnPawnDestroyed(AActor* DestroyedActor)
 		BulletCounterUI->BP_UpdateBulletCounter(0, 0);
 	}
 
-	// find the player start
+	// leaving the game or travelling to the next wipe: no new body
+	if (!HasAuthority() || IsActorBeingDestroyed() || !GetWorld() || GetWorld()->bIsTearingDown)
+	{
+		return;
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	// a sleeping bag / beacon picked on the death screen
+	const int32 BagId = PendingRespawnBagId;
+	PendingRespawnBagId = 0;
+	if (BagId != 0)
+	{
+		AVectraSleepingBag* Bag = AVectraSleepingBag::FindById(GetWorld(), BagId);
+		const FString PlayerId = UVectraBuildingSubsystem::GetPlayerIdFromState(PlayerState);
+		if (Bag && Bag->CanRespawn(PlayerId))
+		{
+			const FTransform SpawnTransform = Bag->GetSpawnTransform();
+			if (AShooterCharacter* RespawnedCharacter = GetWorld()->SpawnActor<AShooterCharacter>(CharacterClass, SpawnTransform, SpawnParams))
+			{
+				Bag->MarkUsed();
+				Possess(RespawnedCharacter);
+				return;
+			}
+		}
+	}
+
+	// find the player start (the beach)
 	TArray<AActor*> ActorList;
 	UGameplayStatics::GetAllActorsOfClass(GetWorld(), APlayerStart::StaticClass(), ActorList);
 
@@ -145,7 +177,7 @@ void AShooterPlayerController::OnPawnDestroyed(AActor* DestroyedActor)
 		// spawn a character at the player start
 		const FTransform SpawnTransform = RandomPlayerStart->GetActorTransform();
 
-		if (AShooterCharacter* RespawnedCharacter = GetWorld()->SpawnActor<AShooterCharacter>(CharacterClass, SpawnTransform))
+		if (AShooterCharacter* RespawnedCharacter = GetWorld()->SpawnActor<AShooterCharacter>(CharacterClass, SpawnTransform, SpawnParams))
 		{
 			// possess the character
 			Possess(RespawnedCharacter);
@@ -174,4 +206,34 @@ bool AShooterPlayerController::ShouldUseTouchControls() const
 {
 	// are we on a mobile platform? Should we force touch?
 	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
+}
+
+void AShooterPlayerController::PawnLeavingGame()
+{
+	UWorld* World = GetWorld();
+	AShooterCharacter* LeavingCharacter = Cast<AShooterCharacter>(GetPawn());
+	if (LeavingCharacter && World)
+	{
+		if (UVectraSaveSubsystem* Save = World->GetSubsystem<UVectraSaveSubsystem>())
+		{
+			Save->CapturePlayer(LeavingCharacter);
+		}
+
+		// Rust-style: logging off alive leaves your body asleep where you stood
+		// (not when the whole world is going away: server shutdown, wipe, end of PIE)
+		if (HasAuthority() && !World->bIsTearingDown && !LeavingCharacter->IsDead() && !LeavingCharacter->IsActorBeingDestroyed())
+		{
+			const FString LeavingId = UVectraBuildingSubsystem::GetPlayerIdFromState(PlayerState);
+			const FString LeavingName = PlayerState ? PlayerState->GetPlayerName() : FString();
+			if (!LeavingId.IsEmpty())
+			{
+				LeavingCharacter->OnDestroyed.RemoveDynamic(this, &AShooterPlayerController::OnPawnDestroyed);
+				UnPossess();
+				LeavingCharacter->EnterSleep(LeavingId, LeavingName);
+				return;
+			}
+		}
+	}
+
+	Super::PawnLeavingGame();
 }

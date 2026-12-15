@@ -3,6 +3,8 @@
 #include "Crafting/VectraCraftingTypes.h"
 #include "Crafting/VectraWorkbench.h"
 #include "Crafting/VectraFurnace.h"
+#include "Crafting/VectraStorageBox.h"
+#include "Crafting/VectraSleepingBag.h"
 #include "Inventory/VectraItemTypes.h"
 
 namespace VectraCrafting
@@ -27,7 +29,7 @@ namespace VectraCrafting
 	const TArray<FVectraRecipe>& GetRecipes()
 	{
 		static const TArray<FVectraRecipe> Recipes = {
-			//  category      output             amt bench  secs   cost
+			//  category      output             amt bench  secs   cost                                                   blueprint scrap
 			R(TEXT("Tools"),  TEXT("rock"),           1, 0,  1.f, { {TEXT("stone"), 10} }),
 			R(TEXT("Tools"),  TEXT("stone_hatchet"),  1, 0,  5.f, { {TEXT("wood"), 200}, {TEXT("stone"), 100} }),
 			R(TEXT("Tools"),  TEXT("stone_pickaxe"),  1, 0,  5.f, { {TEXT("wood"), 200}, {TEXT("stone"), 100} }),
@@ -36,18 +38,43 @@ namespace VectraCrafting
 			R(TEXT("Tools"),  TEXT("hatchet"),        1, 1,  6.f, { {TEXT("wood"), 100}, {TEXT("metal_fragments"), 75} }, 75),
 			R(TEXT("Tools"),  TEXT("pickaxe"),        1, 1,  6.f, { {TEXT("wood"), 100}, {TEXT("metal_fragments"), 125} }, 125),
 
+			R(TEXT("Deployables"), TEXT("sleeping_bag"), 1, 0, 5.f, { {TEXT("cloth"), 30} }),
+			R(TEXT("Deployables"), TEXT("small_box"), 1, 0,  5.f, { {TEXT("wood"), 100} }),
+			R(TEXT("Deployables"), TEXT("large_box"), 1, 0,  8.f, { {TEXT("wood"), 250}, {TEXT("metal_fragments"), 50} }),
 			R(TEXT("Deployables"), TEXT("furnace"),   1, 0,  8.f, { {TEXT("stone"), 200}, {TEXT("wood"), 100}, {TEXT("cloth"), 25} }),
 			R(TEXT("Deployables"), TEXT("workbench1"),1, 0, 10.f, { {TEXT("wood"), 500}, {TEXT("metal_fragments"), 100}, {TEXT("scrap"), 50} }),
+			R(TEXT("Deployables"), TEXT("workbench2"),1, 1, 20.f, { {TEXT("metal_fragments"), 500}, {TEXT("hq_metal"), 20}, {TEXT("scrap"), 300} }),
+			R(TEXT("Deployables"), TEXT("workbench3"),1, 2, 30.f, { {TEXT("metal_fragments"), 1000}, {TEXT("hq_metal"), 100}, {TEXT("scrap"), 800} }),
+
+			R(TEXT("Locks"),  TEXT("key_lock"),       1, 0,  3.f, { {TEXT("wood"), 75} }),
+			R(TEXT("Locks"),  TEXT("code_lock"),      1, 0,  5.f, { {TEXT("metal_fragments"), 100} }),
 
 			R(TEXT("Medical"), TEXT("bandage"),       1, 0,  2.f, { {TEXT("cloth"), 4} }),
 			R(TEXT("Medical"), TEXT("medical_syringe"),1, 1, 4.f, { {TEXT("cloth"), 15}, {TEXT("metal_fragments"), 10} }, 75),
 
+			R(TEXT("Armor"),  TEXT("wood_helmet"),    1, 0,  5.f, { {TEXT("wood"), 75} }),
+			R(TEXT("Armor"),  TEXT("hide_vest"),      1, 0,  5.f, { {TEXT("cloth"), 25} }),
+			R(TEXT("Armor"),  TEXT("hide_pants"),     1, 0,  5.f, { {TEXT("cloth"), 20} }),
+			R(TEXT("Armor"),  TEXT("road_sign_vest"), 1, 1, 10.f, { {TEXT("metal_fragments"), 150}, {TEXT("cloth"), 15} }, 100),
+			R(TEXT("Armor"),  TEXT("road_sign_kilt"), 1, 1, 10.f, { {TEXT("metal_fragments"), 100}, {TEXT("cloth"), 10} }, 75),
+			R(TEXT("Armor"),  TEXT("metal_facemask"), 1, 2, 15.f, { {TEXT("hq_metal"), 15}, {TEXT("metal_fragments"), 50}, {TEXT("cloth"), 10} }, 250),
+			R(TEXT("Armor"),  TEXT("metal_chestplate"),1, 3, 20.f, { {TEXT("hq_metal"), 25}, {TEXT("metal_fragments"), 100}, {TEXT("cloth"), 20} }, 500),
+
 			R(TEXT("Ammo"),   TEXT("gunpowder"),     10, 1,  2.f, { {TEXT("charcoal"), 10}, {TEXT("sulfur"), 10} }, 50),
 			R(TEXT("Ammo"),   TEXT("pistol_ammo"),    4, 1,  2.f, { {TEXT("metal_fragments"), 5}, {TEXT("gunpowder"), 5} }, 50),
-			R(TEXT("Ammo"),   TEXT("rifle_ammo"),     3, 1,  3.f, { {TEXT("metal_fragments"), 10}, {TEXT("gunpowder"), 10} }, 125),
-			R(TEXT("Ammo"),   TEXT("grenade_40mm"),   2, 1,  4.f, { {TEXT("metal_fragments"), 15}, {TEXT("gunpowder"), 10} }, 150),
+			R(TEXT("Ammo"),   TEXT("shotgun_shells"), 2, 1,  2.f, { {TEXT("metal_fragments"), 5}, {TEXT("gunpowder"), 5} }, 75),
+			R(TEXT("Ammo"),   TEXT("rifle_ammo"),     3, 2,  3.f, { {TEXT("metal_fragments"), 10}, {TEXT("gunpowder"), 10} }, 125),
+			R(TEXT("Ammo"),   TEXT("grenade_40mm"),   2, 3,  4.f, { {TEXT("metal_fragments"), 15}, {TEXT("gunpowder"), 10} }, 150),
 
+			R(TEXT("Weapons"), TEXT("revolver"),      1, 1, 12.f, { {TEXT("metal_fragments"), 125}, {TEXT("metal_pipe"), 1}, {TEXT("cloth"), 25} }, 75),
 			R(TEXT("Weapons"), TEXT("pistol"),        1, 1, 15.f, { {TEXT("metal_fragments"), 150}, {TEXT("metal_pipe"), 1}, {TEXT("cloth"), 25} }, 150),
+			R(TEXT("Weapons"), TEXT("semi_rifle"),    1, 1, 20.f, { {TEXT("metal_fragments"), 450}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 1} }, 125),
+			R(TEXT("Weapons"), TEXT("smg"),           1, 2, 20.f, { {TEXT("hq_metal"), 8}, {TEXT("metal_pipe"), 1}, {TEXT("gears"), 1} }, 250),
+			R(TEXT("Weapons"), TEXT("pump_shotgun"),  1, 2, 20.f, { {TEXT("metal_fragments"), 100}, {TEXT("hq_metal"), 4}, {TEXT("metal_pipe"), 2} }, 125),
+			R(TEXT("Weapons"), TEXT("rifle"),         1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("wood"), 200}, {TEXT("metal_pipe"), 2}, {TEXT("gears"), 1} }, 500),
+			R(TEXT("Weapons"), TEXT("lr300"),         1, 3, 30.f, { {TEXT("hq_metal"), 60}, {TEXT("metal_pipe"), 2}, {TEXT("gears"), 3} }, 500),
+			R(TEXT("Weapons"), TEXT("bolt_rifle"),    1, 3, 30.f, { {TEXT("hq_metal"), 40}, {TEXT("metal_pipe"), 3}, {TEXT("gears"), 2} }, 500),
+			R(TEXT("Weapons"), TEXT("grenade_launcher"),1, 3, 30.f, { {TEXT("hq_metal"), 50}, {TEXT("metal_pipe"), 4}, {TEXT("gears"), 2} }, 750),
 		};
 		return Recipes;
 	}
@@ -57,19 +84,24 @@ namespace VectraCrafting
 		static TArray<FVectraDeployableInfo> Infos;
 		if (Infos.Num() == 0)
 		{
-			FVectraDeployableInfo Bench;
-			Bench.Item = TEXT("workbench1");
-			Bench.Class = AVectraWorkbench::StaticClass();
-			Bench.HalfExtent = FVector(62.f, 118.f, 130.f);
-			Bench.CentreOffset = FVector(5.f, 0.f, 132.f);
-			Infos.Add(Bench);
+			auto Add = [](const TCHAR* Item, UClass* Class, const FVector& Half, const FVector& Centre, int32 Variant)
+			{
+				FVectraDeployableInfo Info;
+				Info.Item = FName(Item);
+				Info.Class = Class;
+				Info.HalfExtent = Half;
+				Info.CentreOffset = Centre;
+				Info.Variant = Variant;
+				Infos.Add(Info);
+			};
 
-			FVectraDeployableInfo Furnace;
-			Furnace.Item = TEXT("furnace");
-			Furnace.Class = AVectraFurnace::StaticClass();
-			Furnace.HalfExtent = FVector(52.f, 62.f, 56.f);
-			Furnace.CentreOffset = FVector(0.f, 0.f, 58.f);
-			Infos.Add(Furnace);
+			Add(TEXT("workbench1"),   AVectraWorkbench::StaticClass(),    FVector(62.f, 118.f, 130.f), FVector(5.f, 0.f, 132.f), 1);
+			Add(TEXT("workbench2"),   AVectraWorkbench::StaticClass(),    FVector(62.f, 118.f, 130.f), FVector(5.f, 0.f, 132.f), 2);
+			Add(TEXT("workbench3"),   AVectraWorkbench::StaticClass(),    FVector(62.f, 118.f, 130.f), FVector(5.f, 0.f, 132.f), 3);
+			Add(TEXT("furnace"),      AVectraFurnace::StaticClass(),      FVector(52.f, 62.f, 56.f),   FVector(0.f, 0.f, 58.f), 0);
+			Add(TEXT("small_box"),    AVectraStorageBox::StaticClass(),   FVector(32.f, 22.f, 18.f),   FVector(0.f, 0.f, 20.f), 0);
+			Add(TEXT("large_box"),    AVectraStorageBox::StaticClass(),   FVector(55.f, 32.f, 30.f),   FVector(0.f, 0.f, 32.f), 1);
+			Add(TEXT("sleeping_bag"), AVectraSleepingBag::StaticClass(),  FVector(40.f, 100.f, 10.f),  FVector(0.f, 0.f, 12.f), 0);
 		}
 
 		for (const FVectraDeployableInfo& Info : Infos)
