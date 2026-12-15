@@ -14,6 +14,7 @@
 #include "ShooterCharacter.h"
 #include "ShooterProjectile.h"
 #include "Inventory/VectraInventoryComponent.h"
+#include "World/VectraAirdrop.h"
 
 bool VectraDamage::IsExplosive(const AActor* DamageCauser)
 {
@@ -62,7 +63,9 @@ static FName ChargeHeldItem(const AShooterCharacter* Character)
 
 bool AVectraCharge::HandlePrimary(AShooterCharacter* Character)
 {
-	if (!FindStats(ChargeHeldItem(Character)))
+	// the Airdrop Signal is thrown through the same click and server call as the charges
+	const FName Held = ChargeHeldItem(Character);
+	if (!FindStats(Held) && Held != AVectraDropSignal::ItemId)
 	{
 		return false;
 	}
@@ -80,6 +83,12 @@ void AVectraCharge::ServerPlace(AShooterCharacter* Character)
 	}
 
 	const FName Item = ChargeHeldItem(Character);
+	if (Item == AVectraDropSignal::ItemId)
+	{
+		AVectraDropSignal::ServerThrow(Character);
+		return;
+	}
+
 	const FVectraChargeStats* ItemStats = FindStats(Item);
 	UVectraInventoryComponent* Inventory = Character->GetInventory();
 	if (!ItemStats || !Inventory)

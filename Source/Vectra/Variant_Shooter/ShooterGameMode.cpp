@@ -166,6 +166,7 @@ void AShooterGameMode::SpawnInitialLoot()
 			SpawnSome(EVectraContainerType::Barrel,        POI->GetBarrelCount());
 			SpawnSome(EVectraContainerType::FoodCrate,     POI->GetFoodCrateCount());
 			SpawnSome(EVectraContainerType::MedCrate,      POI->GetMedCrateCount());
+			SpawnSome(EVectraContainerType::IndustrialCrate, POI->GetIndustrialCrateCount());
 		}
 
 		for (int32 i = 0; i < WildCrateCount; ++i)
@@ -206,6 +207,7 @@ static float ContainerHalfHeight(EVectraContainerType Type)
 	case EVectraContainerType::MilitaryCrate: return 27.5f;
 	case EVectraContainerType::EliteCrate:    return 30.f;
 	case EVectraContainerType::LockedCrate:   return 40.f;
+	case EVectraContainerType::AirdropCrate:  return 45.f;
 	case EVectraContainerType::Barrel:        return 45.f;
 	case EVectraContainerType::FoodCrate:
 	case EVectraContainerType::MedCrate:      return 20.f;
@@ -217,6 +219,7 @@ float AShooterGameMode::GetRespawnDelay(EVectraContainerType Type) const
 {
 	switch (Type)
 	{
+	case EVectraContainerType::IndustrialCrate: return LootRespawnDelay * 1.5f;
 	case EVectraContainerType::MilitaryCrate: return LootRespawnDelay * 2.f;
 	case EVectraContainerType::EliteCrate:    return LootRespawnDelay * 4.f;
 	default:                                  return LootRespawnDelay;

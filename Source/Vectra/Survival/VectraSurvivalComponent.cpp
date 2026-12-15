@@ -38,9 +38,12 @@ const FVectraConsumable* UVectraSurvivalComponent::GetConsumable(FName Item)
 
 	static const TArray<FVectraConsumable> Table = {
 		//  item                 instant  over  secs  cal   water  cooldown
-		C(TEXT("bandage"),          5.f, 10.f, 4.f,   0.f,   0.f,  2.0f),
-		C(TEXT("medical_syringe"), 15.f, 20.f, 5.f,   0.f,   0.f,  2.5f),
-		C(TEXT("trauma_kit"),      30.f, 40.f, 8.f,   0.f,   0.f,  5.0f),
+		// Jonah's loot design: Cloth Wrap Bandage 25 over 3 s, Adrenaline Pen 40, Medkit-Nano 100 now,
+		// Phoenix Injector full heal over 6 s (shield halves wait for the shield system)
+		C(TEXT("bandage"),          0.f, 25.f, 3.f,   0.f,   0.f,  3.0f),
+		C(TEXT("medical_syringe"), 25.f, 15.f, 3.f,   0.f,   0.f,  2.5f),
+		C(TEXT("trauma_kit"),     100.f,  0.f, 0.f,   0.f,   0.f,  5.0f),
+		C(TEXT("phoenix_injector"), 0.f, 100.f, 6.f, 100.f, 50.f,  6.0f),
 		C(TEXT("can_of_beans"),     0.f,  5.f, 5.f, 150.f,  15.f,  1.5f),
 		C(TEXT("granola_bar"),      0.f,  3.f, 3.f,  80.f,   0.f,  1.0f),
 		C(TEXT("field_ration"),     0.f,  8.f, 6.f, 300.f,  40.f,  2.0f),

@@ -50,7 +50,7 @@ Owner: Jonah. This is the source of truth for what the game should be. If someth
 ## Crafting and progression
 
 - Workbench levels 1-3 gate recipes. Furnace smelts ore (on/off switch, burns wood).
-- Blueprints: basic items are known; others are learned with scrap.
+- Blueprints: basic items are known; others are learned with Flux-Core (the blueprint currency).
 - Workbench and furnace visuals follow Jonah's reference images (bench under a corrugated shelter, brick furnace with chimney).
 
 ## Survival
