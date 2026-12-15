@@ -87,8 +87,8 @@ namespace VectraDownedTest
 					break;
 				}
 				const APlayerState* PS = Pawn->GetPlayerState();
-				UE_LOG(LogTemp, Display, TEXT("[DownedTest] %d %s: hp %.0f, downed %d, bleed %.0f%% of %.0fs, revive %.0f%% (self %d), finish %.0f%%, kit %d"),
-					i, PS ? *PS->GetPlayerName() : TEXT("?"), Pawn->GetHealth(), (int32)Pawn->IsDowned(),
+				UE_LOG(LogTemp, Display, TEXT("[DownedTest] %d %s: hp %.0f/%.0f, downed %d, bleed-out left %.0f%% of %.0fs, revive %.0f%% (self %d), finish %.0f%%, kit %d"),
+					i, PS ? *PS->GetPlayerName() : TEXT("?"), Pawn->GetHealth(), Pawn->GetMaxHealth(), (int32)Pawn->IsDowned(),
 					Pawn->GetDownedHealthPercent() * 100.f, Pawn->GetBleedOutSeconds(), Pawn->GetReviveProgress() * 100.f,
 					(int32)Pawn->IsSelfReviving(), Pawn->GetFinishProgress() * 100.f,
 					Pawn->GetInventory() ? Pawn->GetInventory()->CountItem(AShooterCharacter::SutureKitItem) : 0);

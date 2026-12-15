@@ -322,6 +322,7 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		DownedHealth -= Damage * 100.0f / MaxHP;
 		if (DownedHealth <= 0.0f)
 		{
+			UE_LOG(LogVectra, Log, TEXT("Downed: %s killed while down"), *GetName());
 			CurrentHP = 0.0f;
 			Die();
 		}
@@ -2239,6 +2240,7 @@ void AShooterCharacter::EnterDowned()
 	Finisher = nullptr;
 	CurrentHP = 1.0f;
 	NextTeamCheckTime = Now + 1.0;
+	UE_LOG(LogVectra, Log, TEXT("Downed: %s knocked down, bleed-out %.0f s (quick re-knock %d)"), *GetName(), BleedOutSeconds, QuickDownCount);
 
 	StopLooting();
 	HolsterWeapon();
@@ -2400,6 +2402,7 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 				const APlayerState* PS = GetPlayerState();
 				Killer->ClientNotice(FString::Printf(TEXT("You finished %s"), PS ? *PS->GetPlayerName() : TEXT("them")));
 				ClientNotice(TEXT("You were finished off"));
+				UE_LOG(LogVectra, Log, TEXT("Downed: %s was finished by %s"), *GetName(), *Killer->GetName());
 				CurrentHP = 0.0f;
 				Die();
 				return;
@@ -2456,6 +2459,7 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 		if (!HasStandingTeammate() && !HasSutureKit() && VectraDowned::CVarDownedTest.GetValueOnGameThread() == 0)
 		{
 			ClientNotice(TEXT("Nobody is left to pick you up"));
+			UE_LOG(LogVectra, Log, TEXT("Downed: %s died, no teammate left standing"), *GetName());
 			CurrentHP = 0.0f;
 			Die();
 			return;
@@ -2465,6 +2469,7 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 	DownedHealth -= DeltaSeconds * (100.0f / FMath::Max(1.0f, BleedOutSeconds));
 	if (DownedHealth <= 0.0f)
 	{
+		UE_LOG(LogVectra, Log, TEXT("Downed: %s bled out (%.0f s bleed-out)"), *GetName(), BleedOutSeconds);
 		CurrentHP = 0.0f;
 		Die();
 	}
@@ -2488,6 +2493,7 @@ void AShooterCharacter::FinishRevive()
 		Helper->ClientNotice(FString::Printf(TEXT("You picked up %s"), PS ? *PS->GetPlayerName() : TEXT("your teammate")));
 	}
 
+	UE_LOG(LogVectra, Log, TEXT("Downed: %s picked up by %s"), *GetName(), Helper ? *Helper->GetName() : TEXT("nobody"));
 	ClearReviver();
 	ClearFinisher();
 
