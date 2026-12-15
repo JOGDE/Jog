@@ -15,6 +15,8 @@ void UVectraMovementComponent::FSavedMove_Vectra::Clear()
 	Super::Clear();
 	bSavedWantsToSprint = false;
 	bSavedJumpHeld = false;
+	bSavedBounce = false;
+	StartState = {};
 }
 
 uint8 UVectraMovementComponent::FSavedMove_Vectra::GetCompressedFlags() const
@@ -31,6 +33,10 @@ uint8 UVectraMovementComponent::FSavedMove_Vectra::GetCompressedFlags() const
 		Result |= FLAG_Custom_1;
 	}
 
+	if (bSavedBounce)
+	{
+		Result |= FLAG_Custom_2;
+	}
 	return Result;
 }
 
@@ -38,7 +44,9 @@ bool UVectraMovementComponent::FSavedMove_Vectra::CanCombineWith(const FSavedMov
 {
 	const FSavedMove_Vectra* Other = static_cast<const FSavedMove_Vectra*>(NewMove.Get());
 
-	if (bSavedWantsToSprint != Other->bSavedWantsToSprint || bSavedJumpHeld != Other->bSavedJumpHeld)
+	if (bSavedBounce || Other->bSavedBounce || StartState.BounceWindow > 0.f ||
+		StartState.bLandingSlide || Other->StartState.bLandingSlide ||
+		bSavedWantsToSprint != Other->bSavedWantsToSprint || bSavedJumpHeld != Other->bSavedJumpHeld)
 	{
 		return false;
 	}
@@ -54,7 +62,17 @@ void UVectraMovementComponent::FSavedMove_Vectra::SetMoveFor(ACharacter* C, floa
 	{
 		bSavedWantsToSprint = Move->bWantsToSprint;
 		bSavedJumpHeld = Move->bJumpHeld;
+		bSavedBounce = Move->bBouncePressed;
+		StartState = Move->State;
 	}
+}
+
+void UVectraMovementComponent::FSavedMove_Vectra::CombineWith(const FSavedMove_Character* OldMove, ACharacter* C, APlayerController* PC, const FVector& OldStartLocation)
+{
+	Super::CombineWith(OldMove, C, PC, OldStartLocation);
+	// The engine rewinds location and velocity. Rewind our timers by the same amount.
+	StartState = static_cast<const FSavedMove_Vectra*>(OldMove)->StartState;
+	CastChecked<UVectraMovementComponent>(C->GetCharacterMovement())->State = StartState;
 }
 
 void UVectraMovementComponent::FSavedMove_Vectra::PrepMoveFor(ACharacter* C)
@@ -65,6 +83,8 @@ void UVectraMovementComponent::FSavedMove_Vectra::PrepMoveFor(ACharacter* C)
 	{
 		Move->bWantsToSprint = bSavedWantsToSprint;
 		Move->bJumpHeld = bSavedJumpHeld;
+		Move->bBouncePressed = bSavedBounce;
+		Move->State = StartState;
 	}
 }
 
@@ -91,12 +111,22 @@ FNetworkPredictionData_Client* UVectraMovementComponent::GetPredictionData_Clien
 	return ClientPredictionData;
 }
 
+bool UVectraMovementComponent::ClientUpdatePositionAfterServerUpdate()
+{
+	// Replaying old flags must not replace a new button press or release this frame.
+	TGuardValue<bool> SprintGuard(bWantsToSprint, bWantsToSprint);
+	TGuardValue<bool> JumpGuard(bJumpHeld, bJumpHeld);
+	TGuardValue<bool> BounceGuard(bBouncePressed, bBouncePressed);
+	return Super::ClientUpdatePositionAfterServerUpdate();
+}
+
 void UVectraMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
 
 	bWantsToSprint = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
 	bJumpHeld = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
+	bBouncePressed = (Flags & FSavedMove_Character::FLAG_Custom_2) != 0;
 }
 
 // =====================================================================================
@@ -188,6 +218,73 @@ bool UVectraMovementComponent::CanCrouchInCurrentState() const
 	return Super::CanCrouchInCurrentState() || IsSliding();
 }
 
+void UVectraMovementComponent::PressJump()
+{
+	if (!bJumpHeld && IsFalling())
+	{
+		bBouncePressed = true;
+	}
+	bJumpHeld = true;
+}
+
+bool UVectraMovementComponent::DoJump(bool bReplayingMoves, float DeltaTime)
+{
+	const bool bSlideJump = IsSliding();
+	if (!Super::DoJump(bReplayingMoves, DeltaTime))
+	{
+		return false;
+	}
+	if (bSlideJump)
+	{
+		const bool bEarly = State.SlideLockLeft > 0.f && Velocity.Size2D() > SlideCarrySpeed;
+		const float Speed = FMath::Min(MaxAirSpeed, bEarly ?
+			FMath::Min(float(Velocity.Size2D()), SprintSpeed) : float(Velocity.Size2D()) + SlideJumpBoost);
+		const FVector Carry = Velocity.GetSafeNormal2D() * Speed;
+		Velocity.X = Carry.X;
+		Velocity.Y = Carry.Y;
+	}
+	return true;
+}
+
+bool UVectraMovementComponent::TryWallBounce()
+{
+	if (!IsJumpAllowed() || HasAnimRootMotion() || CurrentRootMotion.HasOverrideVelocity() ||
+		Velocity.Z < -850.f || Velocity.Z > 350.f)
+	{
+		return false;
+	}
+
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	const FVector Center = UpdatedComponent->GetComponentLocation();
+	const FVector Facing = UpdatedComponent->GetForwardVector().GetSafeNormal2D();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraWall), false, CharacterOwner);
+	FHitResult Hit;
+	// Sweep a sphere at chest height. A glancing contact should not depend on camera yaw.
+	if (!GetWorld()->SweepSingleByProfile(Hit, Center, Center + Facing * (WallReach + 3.f),
+		FQuat::Identity, Capsule->GetCollisionProfileName(), FCollisionShape::MakeSphere(Radius - 2.f), Params)
+		|| Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal.Z) > 0.2f ||
+		!Hit.GetComponent() || Hit.GetComponent()->Mobility != EComponentMobility::Static)
+	{
+		return false;
+	}
+
+	const FVector Normal = Hit.ImpactNormal.GetSafeNormal2D();
+	if (FVector::DotProduct(Facing, -Normal) < 0.70f || FVector::DotProduct(Velocity, Normal) > 25.f)
+	{
+		return false;
+	}
+
+	// Keep the incoming tangent. The server computes both the wall and the impulse.
+	const FVector Tangent = FVector::VectorPlaneProject(FVector(Velocity.X, Velocity.Y, 0), Normal);
+	Velocity = (Tangent + Normal * WallPushSpeed).GetClampedToMaxSize(MaxAirSpeed);
+	Velocity.Z = WallRiseSpeed;
+	State.bBounced = true;
+	State.BounceWindow = 0.f;
+	State.MantleCooldownLeft = 0.25f;
+	return true;
+}
+
 bool UVectraMovementComponent::CanAttemptJump() const
 {
 	// the engine blocks jumping while crouch is held; Apex doesn't (slide-jump, crouch-jump)
@@ -200,10 +297,27 @@ bool UVectraMovementComponent::CanAttemptJump() const
 
 void UVectraMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
 {
+	if (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+		return;
+	}
+
+	if (bBouncePressed && IsFalling() && !State.bBounced)
+	{
+		State.BounceWindow = WallInputWindow;
+	}
+	bBouncePressed = false;
+	if (IsMovingOnGround())
+	{
+		State.bBounced = false;
+		State.BounceWindow = 0.f;
+	}
+	State.SlideLockLeft = FMath::Max(0.f, State.SlideLockLeft - DeltaSeconds);
 	// timers run in simulated time so the client and server agree on them
-	SlideBoostCooldownLeft = FMath::Max(0.f, SlideBoostCooldownLeft - DeltaSeconds);
-	BhopGraceLeft = FMath::Max(0.f, BhopGraceLeft - DeltaSeconds);
-	MantleCooldownLeft = FMath::Max(0.f, MantleCooldownLeft - DeltaSeconds);
+	State.SlideBoostCooldownLeft = FMath::Max(0.f, State.SlideBoostCooldownLeft - DeltaSeconds);
+	State.BhopGraceLeft = FMath::Max(0.f, State.BhopGraceLeft - DeltaSeconds);
+	State.MantleCooldownLeft = FMath::Max(0.f, State.MantleCooldownLeft - DeltaSeconds);
 
 	// base class handles crouch / uncrouch
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
@@ -218,12 +332,19 @@ void UVectraMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSec
 		ExitSlide();
 	}
 
+	State.bLandingSlide = false;
+	if (State.BounceWindow > 0.f && IsFalling() && !State.bBounced && TryWallBounce())
+	{
+		return;
+	}
+	State.BounceWindow = FMath::Max(0.f, State.BounceWindow - DeltaSeconds);
+
 	// mantle
 	if (IsMantling())
 	{
 		TickMantle();
 	}
-	else if (MantleCooldownLeft <= 0.f && IsFalling() && bJumpHeld)
+	else if (State.MantleCooldownLeft <= 0.f && State.BounceWindow <= 0.f && IsFalling() && bJumpHeld)
 	{
 		TryStartMantle();
 	}
@@ -233,11 +354,10 @@ void UVectraMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovem
 {
 	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
 
-	// slide-jump: jumping out of a slide keeps all your speed, plus a small kick forward
-	const bool bWasSliding = PreviousMovementMode == MOVE_Custom && PreviousCustomMode == static_cast<uint8>(EVectraMoveMode::Slide);
-	if (bWasSliding && MovementMode == MOVE_Falling && Velocity.Z > JumpZVelocity * 0.5f)
+	if (IsSliding())
 	{
-		Velocity += Velocity.GetSafeNormal2D() * SlideJumpBoost;
+		// Stand up towards the ceiling instead of growing down through the floor.
+		bCrouchMaintainsBaseLocation = true;
 	}
 
 	// if something knocked us out of a mantle (teleport, death...), forget it
@@ -250,10 +370,12 @@ void UVectraMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovem
 
 void UVectraMovementComponent::ProcessLanded(const FHitResult& Hit, float RemainingTime, int32 Iterations)
 {
+	// Open grace before the remaining simulation step can brake horizontal velocity.
+	State.BhopGraceLeft = BhopGraceTime;
+	State.bBounced = false;
+	State.BounceWindow = 0.f;
+	State.bLandingSlide = bWantsToCrouch && Velocity.Z < -250.f;
 	Super::ProcessLanded(Hit, RemainingTime, Iterations);
-
-	// open the bunny-hop window
-	BhopGraceLeft = BhopGraceTime;
 }
 
 // =====================================================================================
@@ -302,14 +424,25 @@ void UVectraMovementComponent::CalcVelocity(float DeltaTime, float Friction, boo
 		return;
 	}
 
-	if (BhopGraceLeft > 0.f && MovementMode == MOVE_Walking && !bRootMotion)
+	// A short run-to-sprint ramp without delaying the first step or changing the
+	// input vector that prediction packs. Keep partial stick input proportional.
+	const bool bRamp = MovementMode == MOVE_Walking && IsSprinting() && !bRootMotion;
+	const FVector Input = Acceleration;
+	if (bRamp && DeltaTime > MIN_TICK_TIME && !Input.IsNearlyZero())
 	{
-		// right after landing: no friction, no braking, so a quick re-jump keeps your speed
-		Super::CalcVelocity(DeltaTime, 0.f, bFluid, 0.f);
-		return;
+		const float BeforeRun = FMath::Clamp((RunSpeed - float(Velocity.Size2D())) / float(Input.Size()), 0.f, DeltaTime);
+		const float Ratio = FMath::Min(1.f, SprintAcceleration / FMath::Max(GetMaxAcceleration(), 1.f));
+		Acceleration *= FMath::Lerp(Ratio, 1.f, BeforeRun / DeltaTime);
 	}
 
+	if (State.BhopGraceLeft > 0.f && MovementMode == MOVE_Walking && !bRootMotion)
+	{
+		// right after landing: no friction, no braking, so a quick re-jump keeps your speed
+		Friction = 0.f;
+		BrakingDeceleration = 0.f;
+	}
 	Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+	Acceleration = Input;
 }
 
 // =====================================================================================
@@ -336,15 +469,16 @@ bool UVectraMovementComponent::FindSlideSurface(FHitResult& OutHit) const
 bool UVectraMovementComponent::CanEnterSlide() const
 {
 	FHitResult Surface;
-	return Velocity.SizeSquared2D() >= FMath::Square(SlideMinEntrySpeed) && FindSlideSurface(Surface);
+	return Velocity.SizeSquared2D() >= FMath::Square(State.bLandingSlide ? LandingSlideSpeed : SlideMinEntrySpeed) && FindSlideSurface(Surface);
 }
 
 void UVectraMovementComponent::EnterSlide()
 {
-	if (SlideBoostCooldownLeft <= 0.f)
+	if (State.SlideBoostCooldownLeft <= 0.f)
 	{
 		Velocity += Velocity.GetSafeNormal2D() * SlideBoost;
-		SlideBoostCooldownLeft = SlideBoostCooldown;
+		State.SlideBoostCooldownLeft = SlideBoostCooldown;
+		State.SlideLockLeft = SlideCarryTime;
 	}
 
 	SetMovementMode(MOVE_Custom, static_cast<uint8>(EVectraMoveMode::Slide));
@@ -398,7 +532,7 @@ void UVectraMovementComponent::PhysSlide(float DeltaTime, int32 Iterations)
 	// steering: only sideways relative to the slide direction
 	const FVector SlideDir = Velocity.GetSafeNormal2D();
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, SlideDir);
-	const float SteerInput = FVector::DotProduct(Acceleration.GetSafeNormal2D(), Side);
+	const float SteerInput = FMath::Clamp(float(FVector::DotProduct(Acceleration, Side)) / FMath::Max(GetMaxAcceleration(), 1.f), -1.f, 1.f);
 	Velocity += Side * SteerInput * SlideSteerAccel * DeltaTime;
 
 	// constant friction
@@ -428,6 +562,8 @@ void UVectraMovementComponent::PhysSlide(float DeltaTime, int32 Iterations)
 		SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
 	}
 
+	// Ground snapping is positional correction, not extra downhill momentum.
+	const FVector SweptDelta = UpdatedComponent->GetComponentLocation() - OldLocation;
 	// stay glued to the ground over small bumps and crests
 	FHitResult After;
 	if (FindSlideSurface(After))
@@ -447,7 +583,7 @@ void UVectraMovementComponent::PhysSlide(float DeltaTime, int32 Iterations)
 
 	if (!bJustTeleported)
 	{
-		Velocity = (UpdatedComponent->GetComponentLocation() - OldLocation) / DeltaTime;
+		Velocity = (SweptDelta / DeltaTime).GetClampedToMaxSize(SlideMaxSpeed);
 	}
 }
 
@@ -482,12 +618,14 @@ bool UVectraMovementComponent::TryStartMantle()
 
 	// 1) a steep wall right in front of us
 	FHitResult WallHit;
-	if (!World->LineTraceSingleByProfile(WallHit, Location, Location + Forward * (Radius + MantleReach), Profile, Params))
+	// A chest-height ray misses a low lip just as the player reaches the jump apex.
+	const FVector Probe(Location.X, Location.Y, FeetZ + FMath::Min(HalfHeight, MantleMinHeight - 1.f));
+	if (!World->LineTraceSingleByProfile(WallHit, Probe, Probe + Forward * (Radius + MantleReach), Profile, Params))
 	{
 		return false;
 	}
 
-	if (FMath::Abs(WallHit.ImpactNormal.Z) > 0.4f)
+	if (WallHit.bStartPenetrating || FMath::Abs(WallHit.ImpactNormal.Z) > 0.4f)
 	{
 		return false;
 	}
@@ -509,7 +647,10 @@ bool UVectraMovementComponent::TryStartMantle()
 	const FVector Target = LedgeHit.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 2.f);
 	const FVector UpPoint(Location.X, Location.Y, Target.Z);
 
-	if (World->OverlapBlockingTestByProfile(Target, FQuat::Identity, Profile, Shape, Params) ||
+	if (LedgeHit.ImpactPoint.Z > FeetZ + MantleMaxHeight ||
+		World->SweepTestByProfile(Location, UpPoint, FQuat::Identity, Profile, Shape, Params) ||
+		World->SweepTestByProfile(UpPoint, Target, FQuat::Identity, Profile, Shape, Params) ||
+		World->OverlapBlockingTestByProfile(Target, FQuat::Identity, Profile, Shape, Params) ||
 		World->OverlapBlockingTestByProfile(UpPoint, FQuat::Identity, Profile, Shape, Params))
 	{
 		return false;
@@ -517,6 +658,9 @@ bool UVectraMovementComponent::TryStartMantle()
 
 	// climb up
 	TSharedPtr<FRootMotionSource_MoveToForce> Up = MakeShared<FRootMotionSource_MoveToForce>();
+	// These sources are created inside the current predicted move. Start now on
+	// both peers instead of deferring by a frame to the end-of-move timestamp.
+	Up->StartTime = 0.f;
 	Up->InstanceName = TEXT("VectraMantleUp");
 	Up->AccumulateMode = ERootMotionAccumulateMode::Override;
 	Up->Duration = MantleUpTime;
@@ -550,12 +694,24 @@ void UVectraMovementComponent::TickMantle()
 		RemoveRootMotionSourceByID(MantleRootMotionID);
 	}
 
+	// A moving obstacle can still interrupt either phase after the initial checks.
+	const FVector Here = UpdatedComponent->GetComponentLocation();
+	if ((MantlePhase == 1 && Here.Z < MantleTarget.Z - 5.f) ||
+		(MantlePhase == 2 && FVector::DistSquared(Here, MantleTarget) > FMath::Square(10.f)))
+	{
+		MantlePhase = 0;
+		State.MantleCooldownLeft = 0.3f;
+		SetMovementMode(MOVE_Falling);
+		return;
+	}
+
 	if (MantlePhase == 1)
 	{
 		// step over onto the ledge
 		const FVector Forward = UpdatedComponent->GetForwardVector().GetSafeNormal2D();
 
 		TSharedPtr<FRootMotionSource_MoveToForce> Over = MakeShared<FRootMotionSource_MoveToForce>();
+		Over->StartTime = 0.f;
 		Over->InstanceName = TEXT("VectraMantleOver");
 		Over->AccumulateMode = ERootMotionAccumulateMode::Override;
 		Over->Duration = MantleOverTime;
@@ -571,7 +727,7 @@ void UVectraMovementComponent::TickMantle()
 	else
 	{
 		MantlePhase = 0;
-		MantleCooldownLeft = 0.3f;
+		State.MantleCooldownLeft = 0.3f;
 		SetMovementMode(MOVE_Walking);
 	}
 }

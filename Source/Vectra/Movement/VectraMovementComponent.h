@@ -21,18 +21,30 @@ enum class EVectraMoveMode : uint8
  *
  *  - Sprint (hold), only while moving forward
  *  - Slide: crouch while sprinting. Entry boost on a cooldown, low friction, speeds up down slopes
- *  - Slide-jump keeps all horizontal momentum
+ *  - Timed slide-jumps carry momentum. Press jump again near a wall to rebound once per flight.
  *  - Air strafing: Source/Quake-style air acceleration, so turning while strafing carves speed
  *  - Bunny-hop grace: no ground friction for a moment after landing, so a well-timed jump keeps speed
  *  - Mantle: hold jump into a ledge while airborne to climb onto it
  *
- *  Sprint and "jump held" travel inside the saved move flags, so the server replays exactly what
- *  the client did and corrections stay rare.
+ *  Sprint, held jump and a rebound press travel in saved move flags.
+ *  The local simulation and the server each check the geometry.
  */
 UCLASS()
 class VECTRA_API UVectraMovementComponent : public UCharacterMovementComponent
 {
 	GENERATED_BODY()
+
+	// Initial state of a predicted move. Never accept timers or contact normals from a client.
+	struct FTraversalState
+	{
+		float SlideBoostCooldownLeft = 0.f;
+		float BhopGraceLeft = 0.f;
+		float MantleCooldownLeft = 0.f;
+		float SlideLockLeft = 0.f;
+		bool bLandingSlide = false;
+		float BounceWindow = 0.f;
+		bool bBounced = false;
+	};
 
 	/** Saved move carrying Vectra's extra input state */
 	class FSavedMove_Vectra : public FSavedMove_Character
@@ -42,6 +54,9 @@ class VECTRA_API UVectraMovementComponent : public UCharacterMovementComponent
 
 		uint8 bSavedWantsToSprint : 1;
 		uint8 bSavedJumpHeld : 1;
+		uint8 bSavedBounce : 1;
+		FTraversalState StartState;
+		virtual void CombineWith(const FSavedMove_Character* OldMove, ACharacter* C, APlayerController* PC, const FVector& OldStartLocation) override;
 
 		virtual void Clear() override;
 		virtual uint8 GetCompressedFlags() const override;
@@ -113,6 +128,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vectra|Slide", meta=(Units="cm/s"))
 	float SlideMaxSpeed = 1500.f;
 
+	/** A fast boosted slide needs a short glide before full carry into the jump. */
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Slide", meta=(ClampMin="0", ClampMax="0.4"))
+	float SlideCarryTime = 0.24f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Slide", meta=(ClampMin="0"))
+	float SlideCarrySpeed = 890.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Slide", meta=(ClampMin="0"))
+	float LandingSlideSpeed = 320.f;
+
 	/** Air acceleration (Quake "sv_airaccelerate" style) */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vectra|Air")
 	float AirAccelerate = 12.f;
@@ -148,6 +173,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Vectra|Mantle", meta=(Units="s"))
 	float MantleOverTime = 0.12f;
 
+	/** Acceleration above run speed. Initial movement keeps its quick response. */
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Speeds", meta=(ClampMin="1"))
+	float SprintAcceleration = 1400.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Wall", meta=(ClampMin="0", ClampMax="35"))
+	float WallReach = 18.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Wall", meta=(ClampMin="0", ClampMax="0.2"))
+	float WallInputWindow = 0.09f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Wall", meta=(ClampMin="0"))
+	float WallPushSpeed = 520.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Vectra|Wall", meta=(ClampMin="0"))
+	float WallRiseSpeed = 435.f;
+
+	void PressJump();
+
 	// ---------- Input state (set by the character, sent in saved moves) ----------
 
 	bool bWantsToSprint = false;
@@ -167,7 +210,9 @@ public:
 	// ---------- UCharacterMovementComponent ----------
 
 	virtual FNetworkPredictionData_Client* GetPredictionData_Client() const override;
+	virtual bool ClientUpdatePositionAfterServerUpdate() override;
 	virtual void UpdateFromCompressedFlags(uint8 Flags) override;
+	virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxBrakingDeceleration() const override;
 	virtual bool IsMovingOnGround() const override;
@@ -196,15 +241,12 @@ private:
 	bool TryStartMantle();
 	void TickMantle();
 
-	/** Counts down the slide boost cooldown (in simulated time, so client and server agree) */
-	float SlideBoostCooldownLeft = 0.f;
-
-	/** Counts down the post-landing no-friction window */
-	float BhopGraceLeft = 0.f;
+	bool TryWallBounce();
+	bool bBouncePressed = false;
+	FTraversalState State;
 
 	/** 0 = not mantling, 1 = climbing up, 2 = stepping over the ledge */
 	uint8 MantlePhase = 0;
 	uint16 MantleRootMotionID = 0;
 	FVector MantleTarget = FVector::ZeroVector;
-	float MantleCooldownLeft = 0.f;
 };
