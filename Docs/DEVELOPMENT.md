@@ -52,7 +52,7 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Rust-style building with extra shapes, grades, stability, tool cupboard, doors
 - Gathering (rock, stone/metal tools, weak spots, hemp)
 - Crafting with queue, workbench level 1, furnace (on/off, smelting, visible fire), deployable pickup/health/support
-- Guns use inventory ammo with reload; blueprints learned with scrap, saved per month
+- Guns use inventory ammo with reload; blueprints learned with Flux-Core (item id `scrap`), saved per month
 
 **Written, not compiled yet (PR #14 into `wip/survival-locks-teams-chars`)**
 - Health/healing: bandages, syringes, food, water; health/food/water bars; downed + revive on teams (30 s bleed-out, 5 s pick-up)

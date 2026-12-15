@@ -28,13 +28,16 @@ struct FVectraLootTable
 };
 
 /**
- *  Loot tables by id. Tiers, low to high:
- *    barrel       - breakable, roadside and outposts (salvage, components)
- *    crate        - Supply Crate, tier 1 (basic tools, crude guns, Mk1 chips)
+ *  Loot tables by id, built from Jonah's loot design (2026-12-15). Weights are his drop chances in %.
+ *    barrel       - breakable, everywhere (Flux-Core, components)
+ *    crate        - "Scrap Piles & Toolboxes": Common (white) gear
+ *    industrial   - "Industrial Crates": Uncommon (blue) gear
  *    food_crate / med_crate - small themed crates at outposts
- *    military     - Military Crate, tier 2 outposts (mid guns, armor, Mk2 chips)
- *    elite        - Vault Crate, behind access-chip doors and in the volcano (top guns, Lava Glass)
- *    cargo        - locked crates on the cargo airship (the best loot in the game)
+ *    military     - "Military & High-Sec Lockers": Rare (purple) gear
+ *    elite        - "Boss Vaults" (chip vaults, the volcano): Epic (gold) gear
+ *    cargo        - cargo airship crates: Epic gear, more of it, plus Airdrop Signals
+ *    airdrop      - "Airdrop Exclusives": one Legendary (red) item + Epic gear
+ *  60% of guns rolled come with one magazine of their ammo.
  *  Edit the numbers in VectraLootTables.cpp. Docs/ITEMS.md explains the roster.
  */
 namespace VectraLoot

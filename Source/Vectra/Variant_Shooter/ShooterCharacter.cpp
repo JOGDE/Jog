@@ -1860,7 +1860,8 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("sulfur_ore"), 300);
 	Inventory->AddItem(TEXT("workbench1"), 1);
 	Inventory->AddItem(TEXT("furnace"), 1);
-	Inventory->AddItem(TEXT("rifle"), 1);
+	Inventory->AddItem(TEXT("apex_47"), 1);
+	Inventory->AddItem(TEXT("rifle_ap"), 90);
 	Inventory->AddItem(TEXT("rifle_ammo"), 120);
 	Inventory->AddItem(TEXT("pistol_ammo"), 60);
 	Inventory->AddItem(TEXT("shotgun_shells"), 32);
@@ -1875,6 +1876,7 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("chip_mk1"), 1);
 	Inventory->AddItem(TEXT("chip_mk2"), 1);
 	Inventory->AddItem(TEXT("chip_mk3"), 1);
+	Inventory->AddItem(TEXT("drop_signal"), 1);
 	Inventory->AddItem(TEXT("road_sign_vest"), 1);
 	Inventory->AddItem(TEXT("wood_helmet"), 1);
 }

@@ -72,13 +72,13 @@ FText UVectraCraftingComponent::GetBlockReason(int32 RecipeIndex) const
 		const int32 Bench = FMath::Max(1, Recipe.Workbench);
 		if (GetNearbyWorkbenchLevel() < Bench)
 		{
-			return FText::FromString(FString::Printf(TEXT("Blueprint: learn at a Workbench Level %d (%d Salvage)"), Bench, Recipe.BlueprintScrap));
+			return FText::FromString(FString::Printf(TEXT("Blueprint: learn at a Workbench Level %d (%d Flux-Core)"), Bench, Recipe.BlueprintScrap));
 		}
 		if (Character->GetInventory()->CountItem(TEXT("scrap")) < Recipe.BlueprintScrap)
 		{
-			return FText::FromString(FString::Printf(TEXT("Blueprint: need %d Salvage to learn"), Recipe.BlueprintScrap));
+			return FText::FromString(FString::Printf(TEXT("Blueprint: need %d Flux-Core to learn"), Recipe.BlueprintScrap));
 		}
-		return FText::FromString(FString::Printf(TEXT("Click to learn the blueprint (%d Salvage)"), Recipe.BlueprintScrap));
+		return FText::FromString(FString::Printf(TEXT("Click to learn the blueprint (%d Flux-Core)"), Recipe.BlueprintScrap));
 	}
 
 	if (Recipe.Workbench > GetNearbyWorkbenchLevel())

@@ -821,6 +821,28 @@ TSharedRef<SWidget> SVectraGameHUD::MakeSlot(TWeakObjectPtr<UVectraInventoryComp
 			[
 				SNew(SOverlay)
 
+				// rarity strip along the bottom: white / blue / purple / gold / red (Jonah's loot tiers)
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				[
+					SNew(SBox)
+					.HeightOverride(3.f)
+					.Visibility_Lambda([GetStack]()
+					{
+						const FVectraItemStack Stack = GetStack();
+						return (!Stack.IsEmpty() && VectraItems::GetRarity(Stack.ItemId) >= 0) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+					[
+						SNew(SBorder)
+						.BorderImage(WhiteBrush())
+						.BorderBackgroundColor_Lambda([GetStack]()
+						{
+							return FSlateColor(VectraItems::GetRarityColor(VectraItems::GetRarity(GetStack().ItemId)));
+						})
+					]
+				]
+
 				// hotbar number
 				+ SOverlay::Slot()
 				.HAlign(HAlign_Left)
