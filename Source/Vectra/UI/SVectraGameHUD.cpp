@@ -28,6 +28,10 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
+#include "Rendering/SlateRenderer.h"
+#include "Camera/PlayerCameraManager.h"
 
 namespace VectraHUD
 {
@@ -1283,6 +1287,10 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		return Layer;
 	}
 
+	// the camera's yaw, so it also follows Warden's drone
+	const float ViewYaw = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Yaw : PC->GetControlRotation().Yaw;
+	Layer = PaintCompass(AllottedGeometry, OutDrawElements, Layer, ViewYaw);
+
 	TArray<TPair<FVector, uint8>> Markers;
 	Character->GetActiveMarkers(Markers);
 	if (Markers.Num() == 0)
@@ -1313,4 +1321,87 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 			Color);
 	}
 	return Layer;
+}
+
+int32 SVectraGameHUD::PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const
+{
+	using namespace VectraHUD;
+
+	// north is the top of the map (world -Y, like the editor's top view), so yaw -90 = 0°, yaw 0 (+X) = 90° east
+	const float Bearing = FMath::Fmod(FMath::Fmod(ViewYaw + 90.f, 360.f) + 360.f, 360.f);
+
+	const float StripWidth = 640.f;
+	const float StripHeight = 34.f;
+	const float StripTop = 14.f;
+	const float DegreesShown = 120.f;
+	const float PixelsPerDegree = StripWidth / DegreesShown;
+	const float CentreX = float(AllottedGeometry.GetLocalSize().X) * 0.5f;
+	const float LeftX = CentreX - StripWidth * 0.5f;
+
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateFontInfo CardinalFont = Font("Bold", 13);
+	const FSlateFontInfo NumberFont = Font("Regular", 9);
+	const FSlateFontInfo ReadoutFont = Font("Bold", 12);
+	const FLinearColor TickColor(1.f, 1.f, 1.f, 0.75f);
+	const FLinearColor NorthColor(1.f, 0.35f, 0.25f, 1.f);
+
+	auto DrawBox = [&](int32 InLayer, float X, float Y, float W, float H, const FLinearColor& Color)
+	{
+		FSlateDrawElement::MakeBox(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))),
+			WhiteBrush(), ESlateDrawEffect::None, Color);
+	};
+	auto DrawCentredText = [&](int32 InLayer, const FString& Text, const FSlateFontInfo& TextFont, float X, float Y, const FLinearColor& Color)
+	{
+		const FVector2D TextSize = Measure->Measure(Text, TextFont);
+		FSlateDrawElement::MakeText(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(FVector2f(X - float(TextSize.X) * 0.5f, Y))),
+			Text, TextFont, ESlateDrawEffect::None, Color);
+	};
+
+	// background
+	const int32 BackLayer = LayerId + 1;
+	DrawBox(BackLayer, LeftX, StripTop, StripWidth, StripHeight, PanelColor);
+
+	// ticks every 5°, labels every 15°
+	const int32 MarkLayer = LayerId + 2;
+	const int32 FirstMark = FMath::CeilToInt((Bearing - DegreesShown * 0.5f) / 5.f) * 5;
+	const int32 LastMark = FMath::FloorToInt((Bearing + DegreesShown * 0.5f) / 5.f) * 5;
+	for (int32 Mark = FirstMark; Mark <= LastMark; Mark += 5)
+	{
+		const float X = CentreX + (float(Mark) - Bearing) * PixelsPerDegree;
+		const int32 Deg = ((Mark % 360) + 360) % 360;
+
+		// fade towards the ends of the strip
+		const float Fade = 1.f - FMath::Clamp(FMath::Abs(X - CentreX) / (StripWidth * 0.5f), 0.f, 1.f) * 0.7f;
+
+		if (Deg % 15 != 0)
+		{
+			DrawBox(MarkLayer, X - 0.5f, StripTop + StripHeight - 7.f, 1.f, 6.f, TickColor * FLinearColor(1.f, 1.f, 1.f, Fade));
+			continue;
+		}
+
+		const bool bCardinal = Deg % 45 == 0;
+		const FLinearColor Color = (Deg == 0 ? NorthColor : FLinearColor::White) * FLinearColor(1.f, 1.f, 1.f, Fade);
+		DrawBox(MarkLayer, X - 1.f, StripTop + StripHeight - (bCardinal ? 11.f : 9.f), 2.f, bCardinal ? 10.f : 8.f, Color);
+
+		static const TCHAR* Names[8] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+		if (bCardinal)
+		{
+			DrawCentredText(MarkLayer, Names[Deg / 45], CardinalFont, X, StripTop + 2.f, Color);
+		}
+		else
+		{
+			DrawCentredText(MarkLayer, FString::FromInt(Deg), NumberFont, X, StripTop + 5.f, Color);
+		}
+	}
+
+	// centre pointer and the exact heading under the strip
+	const int32 TopLayer = LayerId + 3;
+	DrawBox(TopLayer, CentreX - 1.f, StripTop - 4.f, 2.f, StripHeight + 4.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
+	const int32 Heading = FMath::RoundToInt(Bearing) % 360;
+	DrawBox(BackLayer, CentreX - 26.f, StripTop + StripHeight + 2.f, 52.f, 20.f, PanelColor);
+	DrawCentredText(TopLayer, FString::Printf(TEXT("%03d\u00B0"), Heading), ReadoutFont, CentreX, StripTop + StripHeight + 3.f, FLinearColor::White);
+
+	return TopLayer;
 }

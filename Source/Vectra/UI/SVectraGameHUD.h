@@ -64,6 +64,9 @@ private:
 	/** Rebuilds the bag list on the death screen */
 	void RebuildDeathList();
 
+	/** Compass strip at the top of the screen (north = top of the map, -Y in the world) */
+	int32 PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const;
+
 	/** Sends a keypad button to the server */
 	void KeypadAction(uint8 Action);
 
