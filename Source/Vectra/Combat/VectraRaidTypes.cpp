@@ -19,6 +19,7 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerState.h"
 #include "Misc/DateTime.h"
+#include "HAL/IConsoleManager.h"
 
 namespace VectraRaid
 {
@@ -272,11 +273,20 @@ namespace VectraRaid
 		return TEXT("Melee");
 	}
 
+	static TAutoConsoleVariable<int32> CVarDefenseTargetsEveryone(
+		TEXT("Vectra.DefenseTargetsEveryone"), 0,
+		TEXT("Testing: 1 = sentries and traps treat every player (owner and team too) as an enemy"));
+
 	bool IsHostileTo(const AActor* Defense, const FString& OwnerId, const AShooterCharacter* Player)
 	{
 		if (!Defense || !Player || Player->IsDead() || Player->IsSleeping())
 		{
 			return false;
+		}
+
+		if (CVarDefenseTargetsEveryone.GetValueOnGameThread() != 0)
+		{
+			return true;
 		}
 
 		const FString Id = UVectraBuildingSubsystem::GetPlayerId(Player);
