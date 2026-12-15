@@ -75,6 +75,9 @@ public:
 protected:
 
 	bool IsServerWorld() const;
+
+	/** The map a wipe plays on (empty = no rotation set up) */
+	FString GetWipeMap(int32 Wipe) const;
 	bool CanWriteSave() const;
 	FString GetSlotName() const;
 	void EnsureLoaded();

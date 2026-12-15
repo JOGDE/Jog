@@ -19,6 +19,7 @@
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/DateTime.h"
+#include "Misc/PackageName.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVectraSave, Log, All);
 
@@ -100,6 +101,28 @@ FString UVectraSaveSubsystem::GetSlotName() const
 	return TEXT("VectraWorld");
 }
 
+FString UVectraSaveSubsystem::GetWipeMap(int32 Wipe) const
+{
+	// only maps that actually exist count (the copies are made in the editor with vectra_make_wipe_maps.py)
+	TArray<FString> Existing;
+	for (const FString& Map : WipeMaps)
+	{
+		if (FPackageName::DoesPackageExist(Map))
+		{
+			Existing.Add(Map);
+		}
+		else
+		{
+			UE_LOG(LogVectraSave, Warning, TEXT("Wipe map %s doesn't exist yet (run Tools/WorldGen/vectra_make_wipe_maps.py in the editor)"), *Map);
+		}
+	}
+	if (Existing.Num() == 0)
+	{
+		return FString();
+	}
+	return Existing[(FMath::Max(1, Wipe) - 1) % Existing.Num()];
+}
+
 void UVectraSaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
@@ -110,6 +133,21 @@ void UVectraSaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 
 	EnsureLoaded();
+
+	// a restarted server comes up on its default map: if this wipe uses another one, go there first
+	// (not in the editor, where you test whatever map is open)
+	if (!InWorld.IsPlayInEditor())
+	{
+		const FString Expected = GetWipeMap(Data->WipeNumber);
+		const FString Current = UWorld::RemovePIEPrefix(InWorld.GetOutermost()->GetName());
+		if (!Expected.IsEmpty() && Expected != Current && WipeMaps.Contains(Current))   // test maps stay put
+		{
+			UE_LOG(LogVectraSave, Log, TEXT("Wipe %d plays on %s, not %s: travelling"), Data->WipeNumber, *Expected, *Current);
+			bWiping = true;   // nothing from this world gets saved over the real one
+			InWorld.GetTimerManager().SetTimer(WipeTravelTimer, this, &UVectraSaveSubsystem::TravelAfterWipe, 1.f, false);
+			return;
+		}
+	}
 
 	// the replicated world info (teams, wipe timer)
 	AVectraWorldState* State = AVectraWorldState::Get(&InWorld);
@@ -559,10 +597,10 @@ void UVectraSaveSubsystem::TravelAfterWipe()
 		return;
 	}
 
-	FString Map = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
-	if (WipeMaps.Num() > 0 && Data)
+	FString Map = Data ? GetWipeMap(Data->WipeNumber) : FString();
+	if (Map.IsEmpty())
 	{
-		Map = WipeMaps[(Data->WipeNumber - 1) % WipeMaps.Num()];
+		Map = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
 	}
 
 	UE_LOG(LogVectraSave, Log, TEXT("WIPE: travelling to %s"), *Map);
