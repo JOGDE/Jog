@@ -188,7 +188,8 @@ void AVectraAbilityActor::BuildVisuals()
 			K.Box(C::Steel, P + FVector(0, 0, -138), FVector(10, 66, 6), FRotator(0, i * 12.f, 0));
 			UBoxComponent* Box = FVectraPropKit::AddCollider(this, Root, P, FVector(10, 66, 280), FRotator(0, i * 12.f, 0));
 			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
-			Box->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);   // projectiles
+			Box->SetCollisionResponseToChannel(ECC_GameTraceChannel1, ECR_Block);   // projectiles using the Projectile profile
+			Box->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);        // ...and ones left on the default WorldDynamic type
 			Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		}
 		break;

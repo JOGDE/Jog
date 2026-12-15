@@ -2,6 +2,7 @@
 
 #include "Combat/VectraAbilityComponent.h"
 #include "Combat/VectraAbilityActor.h"
+#include "Combat/VectraReconDrone.h"
 #include "Combat/VectraHeroTypes.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Building/VectraBuildingPiece.h"
@@ -11,6 +12,7 @@
 #include "Survival/VectraSurvivalComponent.h"
 #include "World/VectraWorldState.h"
 #include "ShooterCharacter.h"
+#include "AI/ShooterNPC.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
@@ -72,12 +74,23 @@ void UVectraAbilityComponent::SetHero(uint8 NewHero)
 
 	if (NewHero != Hero)
 	{
+		const bool bFirstPick = Hero == VectraHeroes::None;
 		Hero = NewHero;
+		StopGrapple(false);
 
-		// a fresh pick: tactical ready, ultimate has to charge
+		// first pick: tactical ready, ultimate half charged. Switching later keeps any cooldown
+		// that's still running, so swapping characters can't be used to skip it
 		const float Now = GetServerTime();
-		TacticalReadyTime = Now;
-		UltimateReadyTime = Now + VectraHeroes::Get(Hero).UltimateCooldown * 0.5f;
+		if (bFirstPick)
+		{
+			TacticalReadyTime = Now;
+			UltimateReadyTime = Now + VectraHeroes::Get(Hero).UltimateCooldown * 0.5f;
+		}
+		else
+		{
+			TacticalReadyTime = FMath::Max(TacticalReadyTime, Now);
+			UltimateReadyTime = FMath::Max(UltimateReadyTime, Now + VectraHeroes::Get(Hero).UltimateCooldown * 0.5f);
+		}
 	}
 
 	ApplyPassives();
@@ -155,6 +168,14 @@ FText UVectraAbilityComponent::GetHudText() const
 		return FText::FromString(TEXT("No character picked  -  press H"));
 	}
 
+	if (const AShooterCharacter* Character = GetCharacter())
+	{
+		if (const AVectraReconDrone* Drone = Character->GetPilotedDrone())
+		{
+			return FText::FromString(FString::Printf(TEXT("RECON DRONE  %ds left\nWASD fly where you look, Space up\n[Z] back to your body"), FMath::CeilToInt(Drone->GetTimeLeft())));
+		}
+	}
+
 	const VectraHeroes::FHeroInfo& Info = VectraHeroes::Get(Hero);
 	auto Status = [](float Left)
 	{
@@ -196,8 +217,7 @@ void UVectraAbilityComponent::UseTactical()
 		FVector Point;
 		if (FindGrappleTarget(Point))
 		{
-			const FVector Dir = (Point - Character->GetActorLocation()).GetSafeNormal();
-			Character->LaunchCharacter(Dir * 1800.f + FVector(0, 0, 350.f), true, true);
+			StartGrapple(Point);
 		}
 	}
 
@@ -358,12 +378,25 @@ bool UVectraAbilityComponent::ExecuteAbility(bool bUltimate)
 				Character->ClientNotice(TEXT("Nothing to grapple (not buildings or bases)"));
 				return false;
 			}
-			const FVector Dir = (Point - Character->GetActorLocation()).GetSafeNormal();
-			Character->LaunchCharacter(Dir * 1800.f + FVector(0, 0, 350.f), true, true);
+			StartGrapple(Point);
 			return true;
 		}
-		// jump pad at your feet, launching the way you face
-		return DeployAt(EVectraAbilityActor::JumpPad, Character->GetActorLocation() - FVector(0, 0, Character->GetSimpleCollisionHalfHeight()), Facing);
+		// jump pad on the ground under you, launching the way you face
+		if (!FindGroundBelow(Character->GetActorLocation(), Point))
+		{
+			Character->ClientNotice(TEXT("Stand on the ground to place the jump pad"));
+			return false;
+		}
+		// the pad throws you about 15 m: don't let it land anyone in someone else's base
+		for (const float Ahead : { 500.f, 1000.f, 1500.f, 2000.f })
+		{
+			if (IsBlockedByPrivilege(Point + Fwd * Ahead))
+			{
+				Character->ClientNotice(TEXT("Too close to someone else's base for a jump pad"));
+				return false;
+			}
+		}
+		return DeployAt(EVectraAbilityActor::JumpPad, Point, Facing);
 
 	case VectraHeroes::Warden:
 		if (!bUltimate)
@@ -373,12 +406,16 @@ bool UVectraAbilityComponent::ExecuteAbility(bool bUltimate)
 			Character->ClientNotice(TEXT("Heat scan"));
 			return true;
 		}
-		if (!FindDeployPoint(3000.f, Point))
 		{
-			Character->ClientNotice(TEXT("Aim at the ground to send the drone"));
-			return false;
+			// a drone you fly: it lifts off just in front of you and takes over your controls
+			const FVector Start = Character->GetActorLocation() + Fwd * 80.f + FVector(0.f, 0.f, 120.f);
+			if (IsBlockedByPrivilege(Start))
+			{
+				Character->ClientNotice(TEXT("Can't use that in someone else's building privilege"));
+				return false;
+			}
+			return AVectraReconDrone::SpawnFor(Character, Start, Character->GetControlRotation()) != nullptr;
 		}
-		return DeployAt(EVectraAbilityActor::ReconDrone, Point + FVector(0, 0, 2000.f), Facing);
 
 	case VectraHeroes::Bulwark:
 		if (!bUltimate)
@@ -389,7 +426,12 @@ bool UVectraAbilityComponent::ExecuteAbility(bool bUltimate)
 			}
 			return DeployAt(EVectraAbilityActor::Smoke, Point, Facing);
 		}
-		return DeployAt(EVectraAbilityActor::ShieldWall, Character->GetActorLocation() + Fwd * 350.f - FVector(0, 0, Character->GetSimpleCollisionHalfHeight()), Facing);
+		if (!FindGroundBelow(Character->GetActorLocation() + Fwd * 350.f, Point))
+		{
+			Character->ClientNotice(TEXT("No ground in front of you for the shield"));
+			return false;
+		}
+		return DeployAt(EVectraAbilityActor::ShieldWall, Point, Facing);
 
 	case VectraHeroes::Patch:
 		if (!bUltimate)
@@ -413,6 +455,15 @@ bool UVectraAbilityComponent::ExecuteAbility(bool bUltimate)
 		{
 			Character->ClientNotice(TEXT("Aim at the ground"));
 			return false;
+		}
+		{
+			// walls can't be dropped on top of someone (no trapping players, no pushing them through bases)
+			const FVector Half = bUltimate ? FVector(14.f, 300.f, 200.f) : FVector(8.f, 120.f, 60.f);
+			if (IsBlockedByPlayer(Point + FVector(0.f, 0.f, Half.Z), Facing, Half))
+			{
+				Character->ClientNotice(TEXT("Someone is standing there"));
+				return false;
+			}
 		}
 		return DeployAt(bUltimate ? EVectraAbilityActor::FerroWall : EVectraAbilityActor::Barricade, Point, Facing);
 
@@ -493,6 +544,21 @@ void UVectraAbilityComponent::ScanForTeam(AShooterCharacter* Owner, const FVecto
 		Found.Add(Other->GetActorLocation());
 	}
 
+	// AI soldiers show up too
+	for (TActorIterator<AShooterNPC> It(World); It; ++It)
+	{
+		const AShooterNPC* NPC = *It;
+		if (NPC->IsNPCDead() || FVector::DistSquared(NPC->GetActorLocation(), Centre) > FMath::Square(Radius))
+		{
+			continue;
+		}
+		if (bOnlyMoving && NPC->GetVelocity().Size2D() < 250.f)
+		{
+			continue;
+		}
+		Found.Add(NPC->GetActorLocation());
+	}
+
 	if (Found.Num() == 0 && bOnlyMoving)
 	{
 		return;   // the passive sense only sends when there's something to show
@@ -512,6 +578,24 @@ void UVectraAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	if (bGrappling)
+	{
+		TickGrapple(DeltaTime);
+	}
+
+	// the server goes back to checking the client's movement a moment after a grapple
+	if (GrappleRestoreCorrectionTime > 0.0 && GetWorld()->GetTimeSeconds() >= GrappleRestoreCorrectionTime)
+	{
+		GrappleRestoreCorrectionTime = 0.0;
+		if (const AShooterCharacter* Grappler = GetCharacter())
+		{
+			if (UVectraMovementComponent* Move = Grappler->GetVectraMovement())
+			{
+				Move->bIgnoreClientMovementErrorChecksAndCorrection = false;
+			}
+		}
+	}
+
 	// Warden passive: a faint marker on enemies moving within 35 m
 	AShooterCharacter* Character = GetCharacter();
 	if (Hero != VectraHeroes::Warden || !Character || !Character->HasAuthority() || Character->IsDead())
@@ -524,5 +608,153 @@ void UVectraAbilityComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	{
 		SenseTimer = 0.f;
 		ScanForTeam(Character, Character->GetActorLocation(), 3500.f, 1, 1.2f, true, true);
+	}
+}
+
+// =====================================================================================
+//  Vex grapple
+// =====================================================================================
+
+namespace VectraGrapple
+{
+	constexpr float PullSpeed = 2300.f;      // cm/s toward the hook
+	constexpr float MaxTime = 1.6f;          // seconds before it lets go
+	constexpr float ReleaseDistance = 180.f; // close enough: let go with a hop
+}
+
+void UVectraAbilityComponent::StartGrapple(const FVector& Point)
+{
+	AShooterCharacter* Character = GetCharacter();
+	if (!Character)
+	{
+		return;
+	}
+
+	bGrappling = true;
+	GrapplePoint = Point;
+	GrappleStartTime = GetWorld()->GetTimeSeconds();
+
+	// tick every frame while pulling
+	SetComponentTickInterval(0.f);
+
+	// the pull is run on both machines; the server trusts the owner's position meanwhile so it
+	// doesn't snap them back for being a few frames apart
+	if (Character->HasAuthority() && !Character->IsLocallyControlled())
+	{
+		if (UVectraMovementComponent* Move = Character->GetVectraMovement())
+		{
+			Move->bIgnoreClientMovementErrorChecksAndCorrection = true;
+			GrappleRestoreCorrectionTime = 0.0;
+		}
+	}
+
+	// a little lift so you leave the ground straight away
+	Character->LaunchCharacter(FVector(0.f, 0.f, 300.f), false, true);
+}
+
+void UVectraAbilityComponent::StopGrapple(bool bBoost)
+{
+	if (!bGrappling)
+	{
+		return;
+	}
+	bGrappling = false;
+	SetComponentTickInterval(0.25f);
+
+	AShooterCharacter* Character = GetCharacter();
+	if (!Character)
+	{
+		return;
+	}
+
+	// arriving: a hop up and forward so you clear the ledge you hooked
+	if (bBoost)
+	{
+		const FVector Flat = (GrapplePoint - Character->GetActorLocation()).GetSafeNormal2D();
+		Character->LaunchCharacter(Flat * 600.f + FVector(0.f, 0.f, 450.f), true, true);
+	}
+
+	if (Character->HasAuthority() && !Character->IsLocallyControlled())
+	{
+		GrappleRestoreCorrectionTime = GetWorld()->GetTimeSeconds() + 0.6;
+	}
+}
+
+void UVectraAbilityComponent::TickGrapple(float DeltaTime)
+{
+	AShooterCharacter* Character = GetCharacter();
+	if (!Character || Character->IsDead() || Character->IsDowned())
+	{
+		StopGrapple(false);
+		return;
+	}
+
+	const double Elapsed = GetWorld()->GetTimeSeconds() - GrappleStartTime;
+	const FVector ToPoint = GrapplePoint - Character->GetActorLocation();
+	const float Distance = ToPoint.Size();
+
+	// jump lets go early (keeps your speed)
+	if (Character->bPressedJump && Elapsed > 0.15)
+	{
+		StopGrapple(false);
+		return;
+	}
+
+	if (Distance < VectraGrapple::ReleaseDistance)
+	{
+		StopGrapple(true);
+		return;
+	}
+
+	// ran out of time, or something is in the way and we stopped moving
+	const bool bStuck = Elapsed > 0.35 && Character->GetVelocity().Size() < 250.f;
+	if (Elapsed > VectraGrapple::MaxTime || bStuck)
+	{
+		StopGrapple(Distance < 450.f);
+		return;
+	}
+
+	// steer straight at the hook; a bit of extra lift counters gravity for the next frame
+	const FVector Pull = ToPoint / Distance * VectraGrapple::PullSpeed + FVector(0.f, 0.f, 60.f);
+	Character->LaunchCharacter(Pull, true, true);
+}
+
+bool UVectraAbilityComponent::FindGroundBelow(const FVector& From, FVector& OutPoint) const
+{
+	const AShooterCharacter* Character = GetCharacter();
+	if (!Character || !GetWorld())
+	{
+		return false;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraAbilityGround), false, Character);
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, From + FVector(0.f, 0.f, 50.f), From - FVector(0.f, 0.f, 400.f), ECC_Visibility, Params))
+	{
+		return false;
+	}
+	OutPoint = Hit.ImpactPoint;
+	return true;
+}
+
+bool UVectraAbilityComponent::IsBlockedByPlayer(const FVector& Location, const FRotator& Rotation, const FVector& HalfExtent) const
+{
+	if (!GetWorld())
+	{
+		return false;
+	}
+
+	FCollisionObjectQueryParams Objects(ECC_Pawn);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraAbilityWallCheck), false);
+	return GetWorld()->OverlapAnyTestByObjectType(Location, Rotation.Quaternion(), Objects, FCollisionShape::MakeBox(HalfExtent), Params);
+}
+
+void UVectraAbilityComponent::DevResetCooldowns()
+{
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		const float Now = GetServerTime();
+		TacticalReadyTime = Now;
+		UltimateReadyTime = Now;
 	}
 }

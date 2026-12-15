@@ -17,6 +17,7 @@ class UVectraBuildComponent;
 class UVectraGatherComponent;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
+class AVectraReconDrone;
 class UVectraCraftingComponent;
 class UVectraInventoryComponent;
 class AVectraLootContainer;
@@ -141,6 +142,11 @@ protected:
 
 	/** Whether the mouse is currently freed for UI (applied in Tick when windows open/close) */
 	bool bMouseModeUI = false;
+
+	/** Flying Warden's drone: movement goes to it and the body stands still */
+	TWeakObjectPtr<AVectraReconDrone> PilotedDrone;
+	bool bPilotingDrone = false;
+	FRotator PrePilotRotation = FRotator::ZeroRotator;
 
 	/** Local: we already clicked a respawn option */
 	bool bRespawnRequested = false;
@@ -565,6 +571,23 @@ public:
 
 	/** Server: pushes the hero the world state has for us into the ability component */
 	void SyncHeroFromWorldState();
+
+	// ---------- Vectra: Warden's recon drone ----------
+
+	/** Server and the pilot's machine: hand the controls and camera to a drone (nullptr = back to the body) */
+	void SetPilotedDrone(AVectraReconDrone* Drone);
+	AVectraReconDrone* GetPilotedDrone() const { return PilotedDrone.Get(); }
+	bool IsPilotingDrone() const { return bPilotingDrone; }
+
+	/** Dev cheats (console): VectraHero 1-5 picks a character, VectraCooldowns makes both abilities ready */
+	UFUNCTION(Exec)
+	void VectraHero(int32 Hero);
+
+	UFUNCTION(Exec)
+	void VectraCooldowns();
+
+	UFUNCTION(Server, Reliable)
+	void ServerDevResetCooldowns();
 	// ---------- Vectra: health ----------
 
 	float GetHealth() const { return CurrentHP; }

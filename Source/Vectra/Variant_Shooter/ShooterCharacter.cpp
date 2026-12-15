@@ -34,6 +34,7 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "Combat/VectraAbilityComponent.h"
+#include "Combat/VectraReconDrone.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraHeroTypes.h"
 #include "Building/VectraLock.h"
@@ -123,6 +124,15 @@ void AShooterCharacter::EndPlay(EEndPlayReason::Type EndPlayReason)
 	// clear the respawn timer
 	GetWorld()->GetTimerManager().ClearTimer(RespawnTimer);
 
+	// leaving or respawning: a drone we were flying goes too
+	if (HasAuthority())
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->EndDrone();
+		}
+	}
+
 	// give the mouse back and remove our HUD
 	if (bInventoryOpen)
 	{
@@ -180,6 +190,12 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 		else if (!LockPanelTarget.IsValid() && bLockPanelSetMode)
 		{
 			CloseLockPanel();
+		}
+
+		// the drone is gone (shot down, out of range of the network): back to the body
+		if (bPilotingDrone && !PilotedDrone.IsValid())
+		{
+			SetPilotedDrone(nullptr);
 		}
 
 		// old scan markers fade out
@@ -329,6 +345,16 @@ void AShooterCharacter::DoAim(float Yaw, float Pitch)
 
 void AShooterCharacter::DoMove(float Right, float Forward)
 {
+	// flying the drone: WASD moves it, the body stays put
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->AddMoveInput(Right, Forward);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -338,6 +364,15 @@ void AShooterCharacter::DoMove(float Right, float Forward)
 
 void AShooterCharacter::DoJumpStart()
 {
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->SetAscending(true);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -347,6 +382,15 @@ void AShooterCharacter::DoJumpStart()
 
 void AShooterCharacter::DoJumpEnd()
 {
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->SetAscending(false);
+		}
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -356,6 +400,11 @@ void AShooterCharacter::DoJumpEnd()
 
 void AShooterCharacter::DoStartFiring()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned() || IsAnyWindowOpen())
 	{
 		return;
@@ -438,6 +487,11 @@ void AShooterCharacter::ServerStopFiring_Implementation()
 
 void AShooterCharacter::DoSwitchWeapon()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || !Inventory)
 	{
 		return;
@@ -663,6 +717,12 @@ AShooterWeapon* AShooterCharacter::FindWeaponOfType(TSubclassOf<AShooterWeapon> 
 
 void AShooterCharacter::Die()
 {
+	// the body got hit hard: the drone drops and you're back in your body
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+
 	// make sure everyone sees us dead, even when we bled out while downed
 	CurrentHP = FMath::Min(CurrentHP, 0.0f);
 	if (bDowned)
@@ -975,6 +1035,11 @@ void AShooterCharacter::UpdateInteractFocus()
 
 void AShooterCharacter::DoInteract()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead())
 	{
 		return;
@@ -1004,6 +1069,11 @@ void AShooterCharacter::DoInteract()
 
 void AShooterCharacter::DoToggleInventory()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned())
 	{
 		return;
@@ -1283,6 +1353,11 @@ void AShooterCharacter::SpawnDeathBag()
 
 void AShooterCharacter::DoSelectHotbar(int32 Slot)
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned())
 	{
 		return;
@@ -1465,6 +1540,11 @@ void AShooterCharacter::HolsterWeapon()
 
 void AShooterCharacter::DoBuildCycle()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (BuildComponent && !bInventoryOpen)
 	{
 		BuildComponent->HandleCycle();
@@ -1473,6 +1553,11 @@ void AShooterCharacter::DoBuildCycle()
 
 void AShooterCharacter::DoBuildRotate()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (bInventoryOpen)
 	{
 		return;
@@ -1503,6 +1588,11 @@ static FName GetWeaponAmmo(const AShooterWeapon* Weapon)
 
 void AShooterCharacter::DoReload()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (CurrentWeapon && !IsDowned() && CurrentWeapon->UsesInventoryAmmo() && !CurrentWeapon->IsReloading() && !IsDead())
 	{
 		ServerReload();
@@ -1823,6 +1913,12 @@ bool AShooterCharacter::ShouldGoDowned() const
 
 void AShooterCharacter::EnterDowned()
 {
+	// the body got hit hard: the drone drops and you're back in your body
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+
 	bDowned = true;
 	DownedHealth = 100.0f;
 	ReviveProgress = 0.0f;
@@ -2132,6 +2228,11 @@ bool AShooterCharacter::TryAttachHeldLock()
 
 void AShooterCharacter::DoLockMenu()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned())
 	{
 		return;
@@ -2200,6 +2301,11 @@ void AShooterCharacter::ServerLockAction_Implementation(AActor* Target, uint8 Ac
 
 void AShooterCharacter::DoTeamInvite()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned())
 	{
 		return;
@@ -2309,6 +2415,11 @@ void AShooterCharacter::ServerCupboardAction_Implementation(uint8 Action)
 
 void AShooterCharacter::DoTactical()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead() || IsDowned() || IsAnyWindowOpen())
 	{
 		return;
@@ -2334,6 +2445,16 @@ void AShooterCharacter::DoTactical()
 
 void AShooterCharacter::DoUltimate()
 {
+	// Z again while flying the drone: back to your body
+	if (bPilotingDrone)
+	{
+		if (AVectraReconDrone* Drone = PilotedDrone.Get())
+		{
+			Drone->RequestExit();
+		}
+		return;
+	}
+
 	if (IsDead() || IsDowned() || IsAnyWindowOpen() || !AbilityComponent)
 	{
 		return;
@@ -2349,6 +2470,11 @@ void AShooterCharacter::DoUltimate()
 
 void AShooterCharacter::DoHeroSelect()
 {
+	if (bPilotingDrone)
+	{
+		return;
+	}
+
 	if (IsDead())
 	{
 		return;
@@ -2532,4 +2658,94 @@ FText AShooterCharacter::GetLootingTitle() const
 	}
 
 	return FText::FromString(TEXT("CONTAINER"));
+}
+
+// =====================================================================================
+//  Vectra: Warden's recon drone, dev cheats
+// =====================================================================================
+
+void AShooterCharacter::SetPilotedDrone(AVectraReconDrone* Drone)
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+
+	if (Drone)
+	{
+		if (bPilotingDrone && PilotedDrone.Get() == Drone)
+		{
+			return;
+		}
+
+		PilotedDrone = Drone;
+		bPilotingDrone = true;
+
+		// the body stops turning with the mouse; the mouse now steers the drone
+		bUseControllerRotationYaw = false;
+		if (PC)
+		{
+			PrePilotRotation = PC->GetControlRotation();
+			// the server's view target also decides what gets sent to this player, so set it there too
+			PC->SetViewTargetWithBlend(Drone, 0.25f);
+		}
+
+		if (IsLocallyControlled())
+		{
+			DoStopFiring();
+			if (bInventoryOpen)
+			{
+				SetInventoryOpen(false);
+			}
+			CloseLockPanel();
+			bHeroSelectOpen = false;
+		}
+		if (HasAuthority())
+		{
+			StopLooting();
+		}
+		return;
+	}
+
+	if (!bPilotingDrone)
+	{
+		return;
+	}
+
+	bPilotingDrone = false;
+	PilotedDrone = nullptr;
+	bUseControllerRotationYaw = true;
+
+	if (PC)
+	{
+		if (IsLocallyControlled())
+		{
+			// look the way you were looking before you took off
+			PC->SetControlRotation(PrePilotRotation);
+		}
+		PC->SetViewTargetWithBlend(this, 0.25f);
+	}
+}
+
+void AShooterCharacter::VectraHero(int32 Hero)
+{
+	if (!VectraHeroes::IsValid(static_cast<uint8>(Hero)))
+	{
+		ClientNotice_Implementation(TEXT("VectraHero 1 Vex, 2 Warden, 3 Bulwark, 4 Patch, 5 Forge"));
+		return;
+	}
+	ServerPickHero(static_cast<uint8>(Hero));
+}
+
+void AShooterCharacter::VectraCooldowns()
+{
+	ServerDevResetCooldowns();
+}
+
+void AShooterCharacter::ServerDevResetCooldowns_Implementation()
+{
+#if !UE_BUILD_SHIPPING
+	if (AbilityComponent)
+	{
+		AbilityComponent->DevResetCooldowns();
+		ClientNotice(TEXT("Abilities ready"));
+	}
+#endif
 }

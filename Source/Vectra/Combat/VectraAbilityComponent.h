@@ -59,6 +59,12 @@ public:
 	/** Server: marks enemies of Owner within Radius of Centre for Owner's whole team */
 	static void ScanForTeam(AShooterCharacter* Owner, const FVector& Centre, float Radius, uint8 MarkerKind, float Duration, bool bOnlyMoving = false, bool bOwnerOnly = false);
 
+	/** Server, dev cheat: both abilities ready now */
+	void DevResetCooldowns();
+
+	/** True while Vex's grapple is pulling us */
+	bool IsGrappling() const { return bGrappling; }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -87,6 +93,17 @@ protected:
 	/** Server: refuses deploying in someone else's building privilege */
 	bool IsBlockedByPrivilege(const FVector& Location) const;
 
+	/** Vex grapple: pulls you toward the hook point over a short time (runs on the server and the owner) */
+	void StartGrapple(const FVector& Point);
+	void StopGrapple(bool bBoost);
+	void TickGrapple(float DeltaTime);
+
+	/** Ground under a point, for things placed at your feet */
+	bool FindGroundBelow(const FVector& From, FVector& OutPoint) const;
+
+	/** Server: is there a player standing where a wall would go? */
+	bool IsBlockedByPlayer(const FVector& Location, const FRotator& Rotation, const FVector& HalfExtent) const;
+
 	float GetServerTime() const;
 	AShooterCharacter* GetCharacter() const;
 
@@ -105,5 +122,10 @@ protected:
 	float BaseMantleOverTime = -1.f;
 
 	float SenseTimer = 0.f;
+
+	bool bGrappling = false;
+	FVector GrapplePoint = FVector::ZeroVector;
+	double GrappleStartTime = 0.0;
+	double GrappleRestoreCorrectionTime = 0.0;
 	double NextLocalUse = 0.0;
 };
