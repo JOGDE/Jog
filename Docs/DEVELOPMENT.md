@@ -57,10 +57,12 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - Teams (T to invite, team TC access), key locks and code locks with a keypad (L)
 - The 5 characters (H to pick, Q tactical, Z ultimate, passives), one of each per team
 - World save (bases, boxes, bags, players who log off, teams), autosave every 5 min, weekly wipe (Thursday 19:00 UTC by default, `DefaultGame.ini`), per-map biome grid, `Vectra.SaveNow` / `Vectra.WipeNow` console commands
+- New map each wipe: wipes cycle through `WipeMaps` (`Lvl_Vectra`, `_W2`, `_W3`). W2/W3 are the island rotated 120°/240° around the volcano, made in the editor with `Tools/WorldGen/vectra_make_wipe_maps.py`; their biome grids come from `Tools/WorldGen/vectra_rotate_grid.py`. Maps that don't exist yet are skipped
+- Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
 
 **Still to do**
 - Compile + 2-player test of all of the above
 - Art (Astra): terrain textures, trees, grass, rocks, real models for workbench/furnace/boxes, real outpost buildings
-- Per-wipe maps (`Lvl_Vectra_W{n}` from the world generator with a new `--seed`), listed in `WipeMaps`
-- Sleepers (bodies that stay in the world when a player logs off), Replication Graph or Iris for 300 players, load testing on a real server
+- Run `vectra_make_wipe_maps.py` in the editor to make `Lvl_Vectra_W2`/`_W3` (check the landscape material: a world-space colour map won't rotate with the land)
+- Sleeping pose/animation (Astra), Replication Graph or Iris for 300 players, load testing on a real server

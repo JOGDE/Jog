@@ -93,6 +93,8 @@ void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AShooterCharacter, ReviveProgress);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, RespawnOptions, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, PendingInviteFrom, COND_OwnerOnly);
+	DOREPLIFETIME(AShooterCharacter, bSleeping);
+	DOREPLIFETIME(AShooterCharacter, SleeperName);
 }
 
 void AShooterCharacter::PostInitializeComponents()
@@ -1008,7 +1010,7 @@ void AShooterCharacter::UpdateInteractFocus()
 	const IVectraInteractable* Interactable = Cast<IVectraInteractable>(Target);
 	InteractPromptText = Interactable ? Interactable->GetInteractPrompt() : FText::GetEmpty();
 
-	// a downed player in front of you can be picked up
+	// a downed player in front of you can be picked up; a sleeping one shows their name
 	FocusedDowned = nullptr;
 	if (!Target && !IsDead() && !IsDowned() && !bInventoryOpen)
 	{
@@ -1017,7 +1019,7 @@ void AShooterCharacter::UpdateInteractFocus()
 		for (TActorIterator<AShooterCharacter> It(GetWorld()); It; ++It)
 		{
 			AShooterCharacter* Other = *It;
-			if (Other == this || !Other->IsDowned())
+			if (Other == this || Other->IsDead() || !(Other->IsDowned() || Other->IsSleeping()))
 			{
 				continue;
 			}
@@ -1025,9 +1027,17 @@ void AShooterCharacter::UpdateInteractFocus()
 			const FVector To = Other->GetActorLocation() - View;
 			if (To.SizeSquared() < FMath::Square(260.0f) && FVector::DotProduct(To.GetSafeNormal(), Dir) > 0.6f)
 			{
-				FocusedDowned = Other;
 				const APlayerState* PS = Other->GetPlayerState();
-				InteractPromptText = FText::FromString(FString::Printf(TEXT("[E] Pick up %s  (stay close)"), PS ? *PS->GetPlayerName() : TEXT("player")));
+				const FString OtherName = PS ? PS->GetPlayerName() : (Other->SleeperName.IsEmpty() ? FString(TEXT("player")) : Other->SleeperName);
+				if (Other->IsDowned())
+				{
+					FocusedDowned = Other;
+					InteractPromptText = FText::FromString(FString::Printf(TEXT("[E] Pick up %s  (stay close)"), *OtherName));
+				}
+				else
+				{
+					InteractPromptText = FText::FromString(FString::Printf(TEXT("Sleeping: %s"), *OtherName));
+				}
 				break;
 			}
 		}
@@ -1757,10 +1767,13 @@ void AShooterCharacter::PossessedBy(AController* NewController)
 		SyncHeroFromWorldState();
 
 		// back from a disconnect or a server restart: put them where they were, with what they had
-		if (UVectraSaveSubsystem* Save = GetWorld()->GetSubsystem<UVectraSaveSubsystem>())
+		// (a body that slept in the world already has all of that)
+		UVectraSaveSubsystem* Save = GetWorld()->GetSubsystem<UVectraSaveSubsystem>();
+		if (Save && !bWokeFromSleep)
 		{
 			Save->RestorePlayer(this);
 		}
+		bWokeFromSleep = false;
 
 		// an invite that arrived while dead still shows
 		if (const AVectraWorldState* State = AVectraWorldState::Get(this))
@@ -2748,4 +2761,82 @@ void AShooterCharacter::ServerDevResetCooldowns_Implementation()
 		ClientNotice(TEXT("Abilities ready"));
 	}
 #endif
+}
+
+// =====================================================================================
+//  Vectra: sleepers
+// =====================================================================================
+
+void AShooterCharacter::EnterSleep(const FString& InPlayerId, const FString& InPlayerName)
+{
+	if (!HasAuthority() || IsDead())
+	{
+		return;
+	}
+
+	SleeperId = InPlayerId;
+	SleeperName = InPlayerName;
+	bSleeping = true;
+	bGaveStarterKit = true;   // waking up doesn't hand out a second kit
+
+	// let go of anything that needs a player
+	if (AVectraReconDrone* Drone = PilotedDrone.Get())
+	{
+		Drone->EndDrone();
+	}
+	StopLooting();
+
+	// no controller from here on: keep the body falling/landing, and lie low until the art is in
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->bRunPhysicsWithNoController = true;
+		Move->StopMovementImmediately();
+	}
+	Crouch();
+
+	OnRep_Sleeping();
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::WakeUp()
+{
+	if (!HasAuthority() || !bSleeping)
+	{
+		return;
+	}
+
+	bSleeping = false;
+	bWokeFromSleep = true;
+	SleeperId.Reset();
+	SleeperName.Reset();
+	UnCrouch();
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->bRunPhysicsWithNoController = false;
+	}
+
+	OnRep_Sleeping();
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::OnRep_Sleeping()
+{
+	BP_OnSleepingChanged(bSleeping);
+}
+
+AShooterCharacter* AShooterCharacter::FindSleeper(const UWorld* World, const FString& PlayerId)
+{
+	if (!World || PlayerId.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
+	{
+		if (It->bSleeping && !It->IsDead() && !It->IsActorBeingDestroyed() && It->SleeperId == PlayerId)
+		{
+			return *It;
+		}
+	}
+	return nullptr;
 }

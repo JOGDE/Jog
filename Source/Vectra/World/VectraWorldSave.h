@@ -76,6 +76,10 @@ struct FVectraSavedPlayer
 	UPROPERTY()
 	FString Id;
 
+	/** Shown over their sleeping body */
+	UPROPERTY()
+	FString Name;
+
 	UPROPERTY()
 	FVector Location = FVector::ZeroVector;
 

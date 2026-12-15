@@ -12,6 +12,7 @@
 #include "TimerManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
+#include "ShooterCharacter.h"
 
 using namespace VectraBuild;
 
@@ -138,6 +139,18 @@ AVectraBuildingPiece* UVectraBuildingSubsystem::FindNearestPiece(const FVector& 
 
 FString UVectraBuildingSubsystem::GetPlayerId(const APawn* Pawn)
 {
+	// a logged-off player's sleeping body has no PlayerState, but it's still theirs
+	if (Pawn && !Pawn->GetPlayerState())
+	{
+		if (const AShooterCharacter* Sleeper = Cast<AShooterCharacter>(Pawn))
+		{
+			if (Sleeper->IsSleeping())
+			{
+				return Sleeper->GetSleeperId();
+			}
+		}
+	}
+
 	return GetPlayerIdFromState(Pawn ? Pawn->GetPlayerState() : nullptr);
 }
 

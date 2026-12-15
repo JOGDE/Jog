@@ -7,6 +7,7 @@
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerState.h"
 #include "ShooterCharacter.h"
 #include "ShooterBulletCounterUI.h"
 #include "Crafting/VectraSleepingBag.h"
@@ -209,11 +210,28 @@ bool AShooterPlayerController::ShouldUseTouchControls() const
 
 void AShooterPlayerController::PawnLeavingGame()
 {
-	if (AShooterCharacter* LeavingCharacter = Cast<AShooterCharacter>(GetPawn()))
+	UWorld* World = GetWorld();
+	AShooterCharacter* LeavingCharacter = Cast<AShooterCharacter>(GetPawn());
+	if (LeavingCharacter && World)
 	{
-		if (UVectraSaveSubsystem* Save = GetWorld() ? GetWorld()->GetSubsystem<UVectraSaveSubsystem>() : nullptr)
+		if (UVectraSaveSubsystem* Save = World->GetSubsystem<UVectraSaveSubsystem>())
 		{
 			Save->CapturePlayer(LeavingCharacter);
+		}
+
+		// Rust-style: logging off alive leaves your body asleep where you stood
+		// (not when the whole world is going away: server shutdown, wipe, end of PIE)
+		if (HasAuthority() && !World->bIsTearingDown && !LeavingCharacter->IsDead() && !LeavingCharacter->IsActorBeingDestroyed())
+		{
+			const FString LeavingId = UVectraBuildingSubsystem::GetPlayerIdFromState(PlayerState);
+			const FString LeavingName = PlayerState ? PlayerState->GetPlayerName() : FString();
+			if (!LeavingId.IsEmpty())
+			{
+				LeavingCharacter->OnDestroyed.RemoveDynamic(this, &AShooterPlayerController::OnPawnDestroyed);
+				UnPossess();
+				LeavingCharacter->EnterSleep(LeavingId, LeavingName);
+				return;
+			}
 		}
 	}
 

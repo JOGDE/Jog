@@ -588,6 +588,45 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerDevResetCooldowns();
+
+	// ---------- Vectra: sleepers (bodies that stay when a player logs off) ----------
+
+	/** Server: the player logged off alive. The body stays where it is, asleep, and can be killed and looted */
+	void EnterSleep(const FString& InPlayerId, const FString& InPlayerName);
+
+	/** Server: the owner is back. Call right before they possess this body */
+	void WakeUp();
+
+	bool IsSleeping() const { return bSleeping; }
+
+	/** Server only: the logged-off player's id (their PlayerState is gone) */
+	const FString& GetSleeperId() const { return SleeperId; }
+	const FString& GetSleeperName() const { return SleeperName; }
+
+	/** Server: the sleeping body of a player, if there is one */
+	static AShooterCharacter* FindSleeper(const UWorld* World, const FString& PlayerId);
+
+protected:
+
+	UPROPERTY(ReplicatedUsing=OnRep_Sleeping)
+	bool bSleeping = false;
+
+	UPROPERTY(Replicated)
+	FString SleeperName;
+
+	FString SleeperId;
+
+	/** Set by WakeUp so PossessedBy doesn't load the save over the body */
+	bool bWokeFromSleep = false;
+
+	UFUNCTION()
+	void OnRep_Sleeping();
+
+	/** Art hook (Astra): play the lying-down pose / get up. Runs on every machine */
+	UFUNCTION(BlueprintImplementableEvent, Category="Vectra|Sleeping")
+	void BP_OnSleepingChanged(bool bNowSleeping);
+
+public:
 	// ---------- Vectra: health ----------
 
 	float GetHealth() const { return CurrentHP; }

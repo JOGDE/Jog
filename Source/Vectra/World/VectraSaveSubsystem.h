@@ -82,6 +82,12 @@ protected:
 	FString GetSlotName() const;
 	void EnsureLoaded();
 	void SpawnSavedWorld();
+
+	/** Logged-off players lie asleep where they left (after a server restart too) */
+	void SpawnSleepers();
+
+	/** Puts a saved player's position, health, survival and items on a body */
+	void ApplyPlayerRecord(AShooterCharacter* Character, const FVectraSavedPlayer& Record);
 	void CaptureWorld();
 	void CheckWipe();
 	void TravelAfterWipe();

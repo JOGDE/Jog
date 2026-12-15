@@ -95,6 +95,9 @@ protected:
 
 public:
 
+	/** A player who logged off alive wakes up in their sleeping body instead of spawning a new one */
+	virtual void RestartPlayer(AController* NewPlayer) override;
+
 	/** Increases the score for the given team */
 	void IncrementTeamScore(uint8 TeamByte);
 };

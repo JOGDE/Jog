@@ -14,6 +14,8 @@
 #include "ShooterCharacter.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "GameFramework/GameModeBase.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -330,6 +332,59 @@ void UVectraSaveSubsystem::SpawnSavedWorld()
 			RestoreSlots(Container->GetInventory(), Saved.Items);
 		}
 	}
+
+	SpawnSleepers();
+}
+
+void UVectraSaveSubsystem::SpawnSleepers()
+{
+	UWorld* World = GetWorld();
+	AGameModeBase* GM = World ? World->GetAuthGameMode() : nullptr;
+	if (!GM || !Data)
+	{
+		return;
+	}
+
+	UClass* BodyClass = GM->GetDefaultPawnClassForController(nullptr);
+	if (!BodyClass || !BodyClass->IsChildOf(AShooterCharacter::StaticClass()))
+	{
+		UE_LOG(LogVectraSave, Warning, TEXT("No character class for sleepers: logged-off players will be restored when they rejoin instead"));
+		return;
+	}
+
+	// players already in (the editor host) keep their own body
+	TSet<FString> Present;
+	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
+	{
+		const FString Id = UVectraBuildingSubsystem::GetPlayerId(*It);
+		if (!Id.IsEmpty())
+		{
+			Present.Add(Id);
+		}
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+
+	int32 Count = 0;
+	for (const FVectraSavedPlayer& Record : Data->Players)
+	{
+		if (Record.Id.IsEmpty() || Present.Contains(Record.Id))
+		{
+			continue;
+		}
+
+		const FTransform Transform(FRotator(0.f, Record.Yaw, 0.f), Record.Location);
+		if (AShooterCharacter* Sleeper = World->SpawnActor<AShooterCharacter>(BodyClass, Transform, Params))
+		{
+			ApplyPlayerRecord(Sleeper, Record);
+			Sleeper->EnterSleep(Record.Id, Record.Name);
+			Present.Add(Record.Id);
+			++Count;
+		}
+	}
+
+	UE_LOG(LogVectraSave, Log, TEXT("Spawned %d sleeping players"), Count);
 }
 
 // =====================================================================================
@@ -339,6 +394,8 @@ void UVectraSaveSubsystem::SpawnSavedWorld()
 void UVectraSaveSubsystem::FillPlayer(const AShooterCharacter* Character, FVectraSavedPlayer& Out)
 {
 	Out.Id = UVectraBuildingSubsystem::GetPlayerId(Character);
+	const APlayerState* PS = Character->GetPlayerState();
+	Out.Name = PS ? PS->GetPlayerName() : Character->GetSleeperName();
 	Out.Location = Character->GetActorLocation();
 	Out.Yaw = Character->GetController() ? Character->GetController()->GetControlRotation().Yaw : Character->GetActorRotation().Yaw;
 	Out.Health = Character->GetHealth();
@@ -393,6 +450,14 @@ bool UVectraSaveSubsystem::RestorePlayer(AShooterCharacter* Character)
 		return false;
 	}
 
+	ApplyPlayerRecord(Character, *Record);
+	UE_LOG(LogVectraSave, Log, TEXT("Restored player %s"), *Id);
+	return true;
+}
+
+void UVectraSaveSubsystem::ApplyPlayerRecord(AShooterCharacter* Character, const FVectraSavedPlayer& Rec)
+{
+	const FVectraSavedPlayer* Record = &Rec;
 	Character->TeleportTo(Record->Location, FRotator(0.f, Record->Yaw, 0.f), false, true);
 	if (AController* Controller = Character->GetController())
 	{
@@ -406,9 +471,6 @@ bool UVectraSaveSubsystem::RestorePlayer(AShooterCharacter* Character)
 	}
 	RestoreSlots(Character->GetInventory(), Record->Items);
 	RestoreSlots(Character->GetWearInventory(), Record->Wear);
-
-	UE_LOG(LogVectraSave, Log, TEXT("Restored player %s"), *Id);
-	return true;
 }
 
 void UVectraSaveSubsystem::CaptureWorld()
@@ -465,10 +527,10 @@ void UVectraSaveSubsystem::CaptureWorld()
 		}
 	}
 
-	// everyone online is saved where they stand (logged-off players are already in the list)
+	// everyone online and every sleeping body is saved where they stand
 	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
 	{
-		if (It->IsPlayerControlled() && !It->IsDead())
+		if ((It->IsPlayerControlled() || It->IsSleeping()) && !It->IsDead())
 		{
 			CapturePlayer(*It);
 		}

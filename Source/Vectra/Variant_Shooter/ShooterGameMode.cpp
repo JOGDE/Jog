@@ -13,6 +13,8 @@
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceSubsystem.h"
 #include "EngineUtils.h"
+#include "ShooterCharacter.h"
+#include "Building/VectraBuildingSubsystem.h"
 
 void AShooterGameMode::BeginPlay()
 {
@@ -40,6 +42,26 @@ void AShooterGameMode::BeginPlay()
 	{
 		Resources->SpawnInitialNodes();
 	}
+}
+
+void AShooterGameMode::RestartPlayer(AController* NewPlayer)
+{
+	if (NewPlayer && !NewPlayer->GetPawn() && NewPlayer->PlayerState)
+	{
+		const FString Id = UVectraBuildingSubsystem::GetPlayerIdFromState(NewPlayer->PlayerState);
+		if (AShooterCharacter* Sleeper = AShooterCharacter::FindSleeper(GetWorld(), Id))
+		{
+			Sleeper->WakeUp();
+			NewPlayer->SetControlRotation(FRotator(0.f, Sleeper->GetActorRotation().Yaw, 0.f));
+			NewPlayer->Possess(Sleeper);
+			if (NewPlayer->GetPawn() == Sleeper)
+			{
+				return;
+			}
+		}
+	}
+
+	Super::RestartPlayer(NewPlayer);
 }
 
 void AShooterGameMode::SpawnInitialLoot()
