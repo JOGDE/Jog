@@ -59,6 +59,7 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - World save (bases, boxes, bags, players who log off, teams), autosave every 5 min, weekly wipe (Thursday 19:00 UTC by default, `DefaultGame.ini`), per-map biome grid, `Vectra.SaveNow` / `Vectra.WipeNow` console commands
 - New map each wipe: wipes cycle through `WipeMaps` (`Lvl_Vectra`, `_W2`, `_W3`). W2/W3 are the island rotated 120°/240° around the volcano, made in the editor with `Tools/WorldGen/vectra_make_wipe_maps.py`; their biome grids come from `Tools/WorldGen/vectra_rotate_grid.py`. Maps that don't exist yet are skipped
 - Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
+- Compass strip at the top of the HUD (degrees, north = top of the map = world -Y) and a map on M (`UI/SVectraMapPanel`): biomes from the map's biome grid, A-H/1-8 squares, outposts, you and visible teammates. Left click pings, right click marks the team base (one per team), click a ping to remove it. Pings are shared with your team (owner-only replication), show on the compass with distance, and are saved
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
 
 **Written, not compiled yet (loot/POI/event PR on `claude/project-thread-w005xx`)**

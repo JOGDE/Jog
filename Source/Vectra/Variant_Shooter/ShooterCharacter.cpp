@@ -96,6 +96,7 @@ void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AShooterCharacter, ReviveProgress);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, RespawnOptions, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, PendingInviteFrom, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AShooterCharacter, TeamPings, COND_OwnerOnly);
 	DOREPLIFETIME(AShooterCharacter, bSleeping);
 	DOREPLIFETIME(AShooterCharacter, SleeperName);
 }
@@ -263,6 +264,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		EnhancedInputComponent->BindAction(VectraHeroSelectAction, ETriggerEvent::Started, this, &AShooterCharacter::DoHeroSelect);
 		EnhancedInputComponent->BindAction(VectraLockMenuAction, ETriggerEvent::Started, this, &AShooterCharacter::DoLockMenu);
 		EnhancedInputComponent->BindAction(VectraTeamInviteAction, ETriggerEvent::Started, this, &AShooterCharacter::DoTeamInvite);
+		EnhancedInputComponent->BindAction(VectraMapAction, ETriggerEvent::Started, this, &AShooterCharacter::DoMap);
 	}
 
 }
@@ -332,6 +334,7 @@ void AShooterCharacter::OnRep_CurrentHP()
 			SetInventoryOpen(false);
 		}
 		bHeroSelectOpen = false;
+		bMapOpen = false;
 		CloseLockPanel();
 		bRespawnRequested = false;
 
@@ -808,6 +811,7 @@ void AShooterCharacter::Die()
 	if (IsLocallyControlled())
 	{
 		bHeroSelectOpen = false;
+		bMapOpen = false;
 		CloseLockPanel();
 		bRespawnRequested = false;
 	}
@@ -912,6 +916,7 @@ void AShooterCharacter::EnsureInventoryInput()
 	MakeAction(VectraHeroSelectAction, TEXT("IA_Vectra_HeroSelect"));
 	MakeAction(VectraLockMenuAction, TEXT("IA_Vectra_LockMenu"));
 	MakeAction(VectraTeamInviteAction, TEXT("IA_Vectra_TeamInvite"));
+	MakeAction(VectraMapAction, TEXT("IA_Vectra_Map"));
 
 	if (VectraHotbarActions.Num() == 0)
 	{
@@ -939,6 +944,7 @@ void AShooterCharacter::EnsureInventoryInput()
 		VectraInventoryContext->MapKey(VectraHeroSelectAction, EKeys::H);
 		VectraInventoryContext->MapKey(VectraLockMenuAction, EKeys::L);
 		VectraInventoryContext->MapKey(VectraTeamInviteAction, EKeys::T);
+		VectraInventoryContext->MapKey(VectraMapAction, EKeys::M);
 
 		const FKey HotbarKeys[6] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
@@ -1099,11 +1105,13 @@ void AShooterCharacter::DoToggleInventory()
 		return;
 	}
 
-	// Tab also closes the keypad and the character select
-	if (LockPanelTarget.IsValid() || bHeroSelectOpen)
+	// Tab also closes the keypad, the character select and the map
+	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen)
 	{
 		CloseLockPanel();
 		bHeroSelectOpen = false;
+		bMapOpen = false;
+		RefreshMouseMode();
 		return;
 	}
 
@@ -1814,6 +1822,7 @@ void AShooterCharacter::PossessedBy(AController* NewController)
 		if (const AVectraWorldState* State = AVectraWorldState::Get(this))
 		{
 			PendingInviteFrom = State->GetPendingInviter(UVectraBuildingSubsystem::GetPlayerId(this));
+			TeamPings = State->GetPingsFor(UVectraBuildingSubsystem::GetPlayerId(this));
 		}
 	}
 }
@@ -1999,6 +2008,7 @@ void AShooterCharacter::OnRep_Downed()
 		}
 		CloseLockPanel();
 		bHeroSelectOpen = false;
+		bMapOpen = false;
 	}
 }
 
@@ -2316,6 +2326,7 @@ void AShooterCharacter::OpenLockPanel(AActor* Target, bool bSetCode)
 		SetInventoryOpen(false);
 	}
 	bHeroSelectOpen = false;
+	bMapOpen = false;
 	DoStopFiring();
 
 	LockPanelTarget = Target;
@@ -2542,7 +2553,60 @@ void AShooterCharacter::SetHeroSelectOpen(bool bOpen)
 		DoStopFiring();
 	}
 	bHeroSelectOpen = bOpen;
+	if (bOpen)
+	{
+		bMapOpen = false;
+	}
 	RefreshMouseMode();
+}
+
+void AShooterCharacter::DoMap()
+{
+	if (bPilotingDrone || IsDead())
+	{
+		return;
+	}
+	SetMapOpen(!bMapOpen);
+}
+
+void AShooterCharacter::SetMapOpen(bool bOpen)
+{
+	if (bOpen)
+	{
+		if (bInventoryOpen)
+		{
+			SetInventoryOpen(false);
+		}
+		CloseLockPanel();
+		bHeroSelectOpen = false;
+		DoStopFiring();
+	}
+	bMapOpen = bOpen;
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::SetTeamPings(const TArray<FVectraMapPing>& InPings)
+{
+	if (HasAuthority())
+	{
+		TeamPings = InPings;
+	}
+}
+
+void AShooterCharacter::ServerAddPing_Implementation(FVector_NetQuantize Location, uint8 Kind)
+{
+	if (AVectraWorldState* State = AVectraWorldState::Get(this))
+	{
+		State->AddPing(this, Location, Kind);
+	}
+}
+
+void AShooterCharacter::ServerRemovePing_Implementation(int32 PingId)
+{
+	if (AVectraWorldState* State = AVectraWorldState::Get(this))
+	{
+		State->RemovePing(this, PingId);
+	}
 }
 
 void AShooterCharacter::ServerPickHero_Implementation(uint8 Hero)
@@ -2614,7 +2678,7 @@ void AShooterCharacter::GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) con
 
 bool AShooterCharacter::IsAnyWindowOpen() const
 {
-	if (bInventoryOpen || bHeroSelectOpen || LockPanelTarget.IsValid())
+	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || LockPanelTarget.IsValid())
 	{
 		return true;
 	}
@@ -2744,6 +2808,7 @@ void AShooterCharacter::SetPilotedDrone(AVectraReconDrone* Drone)
 			}
 			CloseLockPanel();
 			bHeroSelectOpen = false;
+			bMapOpen = false;
 		}
 		if (HasAuthority())
 		{

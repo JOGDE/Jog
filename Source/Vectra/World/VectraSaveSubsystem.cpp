@@ -164,6 +164,7 @@ void UVectraSaveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		State->WipeNumber = Data->WipeNumber;
 		State->WipeEndUnix = Data->WipeEndUnix;
 		State->ImportTeams(Data->Teams, Data->SoloHeroes);
+		State->ImportPings(Data->MapPings);
 	}
 
 	SpawnSavedWorld();
@@ -539,6 +540,7 @@ void UVectraSaveSubsystem::CaptureWorld()
 	if (const AVectraWorldState* State = AVectraWorldState::Get(World))
 	{
 		State->ExportTeams(Data->Teams, Data->SoloHeroes);
+		State->ExportPings(Data->MapPings);
 	}
 }
 
@@ -637,6 +639,7 @@ void UVectraSaveSubsystem::WipeNow()
 			State->WipeNumber = Data->WipeNumber;
 			State->WipeEndUnix = Data->WipeEndUnix;
 			State->ImportTeams(TArray<FVectraTeam>(), TArray<FVectraSoloHero>());
+			State->ImportPings(TArray<FVectraMapPing>());
 			State->ForceNetUpdate();
 		}
 		for (TActorIterator<AShooterCharacter> It(World); It; ++It)

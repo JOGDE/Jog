@@ -6,6 +6,7 @@
 #include "VectraCharacter.h"
 #include "ShooterWeaponHolder.h"
 #include "Crafting/VectraSleepingBag.h"
+#include "World/VectraWorldState.h"
 #include "ShooterCharacter.generated.h"
 
 class AShooterWeapon;
@@ -117,6 +118,9 @@ protected:
 	UPROPERTY(Transient)
 	UInputAction* VectraTeamInviteAction;
 
+	UPROPERTY(Transient)
+	UInputAction* VectraMapAction;
+
 	/** Hotbar slot in hand (-1 = nothing). Server-owned */
 	UPROPERTY(Replicated)
 	int32 SelectedHotbarSlot = -1;
@@ -136,6 +140,7 @@ protected:
 	/** Local-only UI state */
 	bool bInventoryOpen = false;
 	bool bHeroSelectOpen = false;
+	bool bMapOpen = false;
 	TWeakObjectPtr<AActor> LockPanelTarget;
 	bool bLockPanelSetMode = false;
 	TWeakObjectPtr<AShooterCharacter> FocusedDowned;
@@ -326,6 +331,9 @@ protected:
 	void DoTactical();
 	void DoUltimate();
 	void DoHeroSelect();
+
+	/** M: the map */
+	void DoMap();
 	void DoLockMenu();
 	void DoTeamInvite();
 
@@ -558,6 +566,30 @@ public:
 
 	bool IsHeroSelectOpen() const { return bHeroSelectOpen; }
 	void SetHeroSelectOpen(bool bOpen);
+
+	// ---------- Vectra: map and team pings ----------
+
+	bool IsMapOpen() const { return bMapOpen; }
+	void SetMapOpen(bool bOpen);
+
+	/** Pings your team (or just you, solo) has on the map. Server-set, owner only */
+	const TArray<FVectraMapPing>& GetTeamPings() const { return TeamPings; }
+	void SetTeamPings(const TArray<FVectraMapPing>& InPings);
+
+	/** Kind 0 = ping, 1 = mark the base */
+	UFUNCTION(Server, Reliable)
+	void ServerAddPing(FVector_NetQuantize Location, uint8 Kind);
+
+	UFUNCTION(Server, Reliable)
+	void ServerRemovePing(int32 PingId);
+
+protected:
+
+	UPROPERTY(Replicated)
+	TArray<FVectraMapPing> TeamPings;
+
+public:
+
 
 	UFUNCTION(Server, Reliable)
 	void ServerPickHero(uint8 Hero);

@@ -21,8 +21,11 @@ void AShooterGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// the Shooter template's "0 | 0" team score sits where the compass is, and Vectra has no
+	// team scores: only shown if bShowTemplateScore is ticked on the game mode
 	// create the UI for the host's own player (there is none on a dedicated server)
-	if (APlayerController* HostPlayer = UGameplayStatics::GetPlayerController(GetWorld(), 0))
+	APlayerController* HostPlayer = bShowTemplateScore ? UGameplayStatics::GetPlayerController(GetWorld(), 0) : nullptr;
+	if (HostPlayer)
 	{
 		if (HostPlayer->IsLocalController())
 		{
