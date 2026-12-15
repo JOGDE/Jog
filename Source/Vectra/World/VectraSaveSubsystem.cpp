@@ -22,6 +22,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/DateTime.h"
 #include "Misc/PackageName.h"
+#include "Menu/VectraMenuGameMode.h"
+#include "GameFramework/WorldSettings.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogVectraSave, Log, All);
 
@@ -83,6 +85,27 @@ namespace
 bool UVectraSaveSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
 	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+bool UVectraSaveSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+
+	// the main menu (Lvl_MainMenu, VectraMenuGameMode) has no world to save, and must never write one
+	const UWorld* World = Cast<UWorld>(Outer);
+	if (!World)
+	{
+		return true;
+	}
+	if (FPackageName::GetShortName(UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())).StartsWith(TEXT("Lvl_MainMenu")))
+	{
+		return false;
+	}
+	const AWorldSettings* Settings = World->GetWorldSettings(false, false);
+	return !(Settings && Settings->DefaultGameMode && Settings->DefaultGameMode->IsChildOf(AVectraMenuGameMode::StaticClass()));
 }
 
 bool UVectraSaveSubsystem::IsServerWorld() const
