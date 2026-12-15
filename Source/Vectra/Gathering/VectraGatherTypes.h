@@ -54,6 +54,9 @@ namespace VectraGather
 
 	VECTRA_API FText GetNodeName(EVectraNodeType Type);
 
+	/** Server-wide gather rate: every hit and every node's total (Jonah 2026-12-15: +50%) */
+	constexpr float GatherRateMultiplier = 1.5f;
+
 	/** Hitting the glowing weak spot gives this much more */
 	constexpr float WeakSpotBonus = 2.0f;
 	constexpr float WeakSpotRadius = 45.f;

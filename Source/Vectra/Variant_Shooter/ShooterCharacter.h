@@ -18,6 +18,7 @@ class UVectraBuildComponent;
 class UVectraGatherComponent;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
+class UVectraCosmeticsComponent;
 class AVectraReconDrone;
 class UVectraCraftingComponent;
 class UVectraInventoryComponent;
@@ -65,6 +66,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** The character picked (Vex, Warden...): Q / Z abilities and passive */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraAbilityComponent* AbilityComponent;
+
+	/** The skin this player wears (from their profile, replicated to everyone) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraCosmeticsComponent* CosmeticsComponent;
 
 	/** Worn armor: slot 0 head, 1 chest, 2 legs */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -120,6 +125,9 @@ protected:
 
 	UPROPERTY(Transient)
 	UInputAction* VectraMapAction;
+	/** Esc (F10 in the editor, where Esc stops play): closes windows, or opens the pause menu */
+	UPROPERTY(Transient)
+	UInputAction* VectraPauseAction;
 
 	/** Hotbar slot in hand (-1 = nothing). Server-owned */
 	UPROPERTY(Replicated)
@@ -141,6 +149,7 @@ protected:
 	bool bInventoryOpen = false;
 	bool bHeroSelectOpen = false;
 	bool bMapOpen = false;
+	bool bPauseMenuOpen = false;
 	TWeakObjectPtr<AActor> LockPanelTarget;
 	bool bLockPanelSetMode = false;
 	TWeakObjectPtr<AShooterCharacter> FocusedDowned;
@@ -336,6 +345,7 @@ protected:
 	void DoMap();
 	void DoLockMenu();
 	void DoTeamInvite();
+	void DoPauseMenu();
 
 	/** Left click while holding a key lock or code lock */
 	bool TryAttachHeldLock();
@@ -574,6 +584,10 @@ public:
 
 	/** Pings your team (or just you, solo) has on the map. Server-set, owner only */
 	const TArray<FVectraMapPing>& GetTeamPings() const { return TeamPings; }
+
+	/** Where your teammates are, any distance away. Server-set every second, owner only */
+	const TArray<FVectraTeammateSpot>& GetTeammateSpots() const { return TeammateSpots; }
+	void SetTeammateSpots(const TArray<FVectraTeammateSpot>& InSpots);
 	void SetTeamPings(const TArray<FVectraMapPing>& InPings);
 
 	/** Kind 0 = ping, 1 = mark the base */
@@ -588,8 +602,20 @@ protected:
 	UPROPERTY(Replicated)
 	TArray<FVectraMapPing> TeamPings;
 
+	UPROPERTY(Replicated)
+	TArray<FVectraTeammateSpot> TeammateSpots;
+
 public:
 
+	// ---------- Vectra: pause menu (resume / leave server / quit) ----------
+
+	bool IsPauseMenuOpen() const { return bPauseMenuOpen; }
+	void SetPauseMenuOpen(bool bOpen);
+
+	/** Disconnects (or stops hosting) and goes back to the main menu */
+	void LeaveServer();
+
+	UVectraCosmeticsComponent* GetCosmeticsComponent() const { return CosmeticsComponent; }
 
 	UFUNCTION(Server, Reliable)
 	void ServerPickHero(uint8 Hero);
@@ -703,6 +729,13 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerGiveResources();
 
+	/** Dev cheat: starts a cargo airship event now. Type VectraCargoEvent in the console */
+	UFUNCTION(Exec)
+	void VectraCargoEvent();
+
+	UFUNCTION(Server, Reliable)
+	void ServerStartCargoEvent();
+
 	virtual void PossessedBy(AController* NewController) override;
 
 	bool bGaveStarterKit = false;
@@ -718,6 +751,10 @@ public:
 	void ServerReload();
 
 	void FinishReload();
+
+	/** Owner -> server: place the held Breach/Shaped Charge where we're looking */
+	UFUNCTION(Server, Reliable)
+	void ServerPlaceCharge();
 
 	/** Server -> owner: a short message in the feed (e.g. "No Pistol Ammo") */
 	UFUNCTION(Client, Unreliable)

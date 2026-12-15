@@ -14,6 +14,8 @@
 #include "World/VectraSaveSubsystem.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Vectra.h"
+#include "Cosmetics/VectraCosmeticsComponent.h"
+#include "Menu/VectraProfileSubsystem.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 
 void AShooterPlayerController::BeginPlay()
@@ -23,6 +25,12 @@ void AShooterPlayerController::BeginPlay()
 	// only spawn touch controls on local player controllers
 	if (IsLocalPlayerController())
 	{
+		// tell the server which skins we wear (from the profile saved on this PC)
+		if (const UVectraProfileSubsystem* Profile = UVectraProfileSubsystem::Get(this))
+		{
+			ServerSetEquippedSkins(Profile->GetEquippedList());
+		}
+
 		if (ShouldUseTouchControls())
 		{
 			// spawn the mobile controls widget
@@ -97,7 +105,32 @@ void AShooterPlayerController::OnPossess(APawn* InPawn)
 		ShooterCharacter->Tags.AddUnique(PlayerPawnTag);
 	}
 
+	ApplySkinsToPawn(InPawn);
+
 	BindPawnHUD(InPawn);
+}
+
+void AShooterPlayerController::ServerSetEquippedSkins_Implementation(const TArray<FVectraEquippedSkin>& Skins)
+{
+	// one entry per character at most; anything else is junk
+	if (Skins.Num() > 16)
+	{
+		return;
+	}
+	EquippedSkins = Skins;
+	ApplySkinsToPawn(GetPawn());
+}
+
+void AShooterPlayerController::ApplySkinsToPawn(APawn* InPawn)
+{
+	if (!HasAuthority() || !InPawn)
+	{
+		return;
+	}
+	if (UVectraCosmeticsComponent* Cosmetics = InPawn->FindComponentByClass<UVectraCosmeticsComponent>())
+	{
+		Cosmetics->SetEquippedSkins(EquippedSkins);
+	}
 }
 
 void AShooterPlayerController::AcknowledgePossession(APawn* InPawn)

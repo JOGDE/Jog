@@ -16,6 +16,9 @@
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "World/VectraWorldState.h"
+#include "World/VectraEventManager.h"
+#include "World/VectraServerEvent.h"
+#include "EngineUtils.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "GameFramework/PlayerController.h"
 #include "Rendering/DrawElements.h"
@@ -33,6 +36,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace VectraHUD
 {
@@ -174,6 +178,64 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 			.Text_Lambda([this, IsOpen]()
 			{
 				return (Character.IsValid() && !IsOpen()) ? Character->GetInteractPromptText() : FText::GetEmpty();
+			})
+		]
+
+		// ---------- server event banner ("CARGO AIRSHIP INBOUND...") ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(0.f, 90.f, 0.f, 0.f))
+		[
+			SNew(STextBlock)
+			.Visibility(EVisibility::HitTestInvisible)
+			.Font(Font("Bold", 20))
+			.Justification(ETextJustify::Center)
+			.ShadowOffset(FVector2D(2.f, 2.f))
+			.ColorAndOpacity(FLinearColor(1.f, 0.62f, 0.15f))
+			.Text_Lambda([this]()
+			{
+				const AVectraEventManager* Events = Character.IsValid() ? AVectraEventManager::Get(Character.Get()) : nullptr;
+				return Events ? FText::FromString(Events->GetBannerText()) : FText::GetEmpty();
+			})
+		]
+
+		// ---------- running events (status line under the banner) ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(0.f, 128.f, 0.f, 0.f))
+		[
+			SNew(STextBlock)
+			.Visibility(EVisibility::HitTestInvisible)
+			.Font(Font("Bold", 13))
+			.Justification(ETextJustify::Center)
+			.ShadowOffset(FVector2D(1.f, 1.f))
+			.ColorAndOpacity(FLinearColor(1.f, 0.85f, 0.55f))
+			.Text_Lambda([this]()
+			{
+				FString Lines;
+				if (Character.IsValid() && Character->GetWorld())
+				{
+					for (TActorIterator<AVectraServerEvent> It(Character->GetWorld()); It; ++It)
+					{
+						const FString Status = It->GetStatusText();
+						if (Status.IsEmpty())
+						{
+							continue;
+						}
+						if (!Lines.IsEmpty())
+						{
+							Lines += TEXT("\n");
+						}
+						Lines += Status;
+						if (It->HasMarker())
+						{
+							Lines += FString::Printf(TEXT("   (%d m)"), FMath::RoundToInt(FVector::Dist(Character->GetActorLocation(), It->GetMarkerLocation()) / 100.f));
+						}
+					}
+				}
+				return FText::FromString(Lines);
 			})
 		]
 
@@ -513,6 +575,14 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		[
 			MakeDeathScreen()
+		]
+
+		// ---------- pause menu ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			MakePauseMenu()
 		]
 
 		// ---------- hotbar ----------
@@ -1204,6 +1274,64 @@ TSharedRef<SWidget> SVectraGameHUD::MakeHeroSelect()
 		];
 }
 
+TSharedRef<SWidget> SVectraGameHUD::MakePauseMenu()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+
+	auto MenuButton = [](const TCHAR* Label, TFunction<void()> OnClick)
+	{
+		return SNew(SButton)
+			.HAlign(HAlign_Center)
+			.ContentPadding(FMargin(20.f, 10.f))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Font(Font("Bold", 16)).Text(FText::FromString(Label))
+			];
+	};
+
+	return SNew(SBorder)
+		.Visibility_Lambda([Weak]() { return (Weak.IsValid() && Weak->IsPauseMenuOpen()) ? EVisibility::Visible : EVisibility::Collapsed; })
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(PanelColor)
+		.Padding(FMargin(24.f))
+		[
+			SNew(SBox).WidthOverride(320.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 0.f, 0.f, 14.f))
+				[
+					SNew(STextBlock).Font(Font("Bold", 22)).Text(FText::FromString(TEXT("VECTRA")))
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(3.f)
+				[
+					MenuButton(TEXT("RESUME"), [Weak]() { if (Weak.IsValid()) { Weak->SetPauseMenuOpen(false); } })
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(3.f)
+				[
+					MenuButton(TEXT("LEAVE SERVER"), [Weak]() { if (Weak.IsValid()) { Weak->LeaveServer(); } })
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(3.f)
+				[
+					MenuButton(TEXT("QUIT GAME"), [Weak]()
+					{
+						if (Weak.IsValid())
+						{
+							UKismetSystemLibrary::QuitGame(Weak.Get(), Cast<APlayerController>(Weak->GetController()), EQuitPreference::Quit, false);
+						}
+					})
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin(0.f, 12.f, 0.f, 0.f))
+				[
+					SNew(STextBlock).Font(Font("Regular", 10)).ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f))
+					.Text(FText::FromString(TEXT("The game keeps going while this is open. Leaving alive leaves you asleep in the world.")))
+					.AutoWrapText(true)
+				]
+			]
+		];
+}
+
 TSharedRef<SWidget> SVectraGameHUD::MakeDeathScreen()
 {
 	using namespace VectraHUD;
@@ -1296,6 +1424,26 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 	if (!PC)
 	{
 		return Layer;
+	}
+
+	// server events (cargo airship landing spot): an orange square you can see from anywhere
+	++Layer;
+	for (TActorIterator<AVectraServerEvent> It(Character->GetWorld()); It; ++It)
+	{
+		FVector2D Screen;
+		if (!It->HasMarker() || !UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, It->GetMarkerLocation() + FVector(0.f, 0.f, 600.f), Screen, false))
+		{
+			continue;
+		}
+
+		const float Size = 18.f;
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			Layer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(Size, Size), FSlateLayoutTransform(FVector2f(float(Screen.X) - Size * 0.5f, float(Screen.Y) - Size * 0.5f))),
+			VectraHUD::WhiteBrush(),
+			ESlateDrawEffect::None,
+			FLinearColor(1.f, 0.55f, 0.05f, 0.9f));
 	}
 
 	// the camera's yaw, so it also follows Warden's drone

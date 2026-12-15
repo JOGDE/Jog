@@ -9,6 +9,17 @@
 class UShooterUI;
 class AVectraLootContainer;
 class AVectraPOIMarker;
+class AVectraEventManager;
+enum class EVectraContainerType : uint8;
+class APlayerController;
+
+/** A joining player's Steam party, read from their login options */
+struct FVectraPendingParty
+{
+	TWeakObjectPtr<APlayerController> Player;
+	FString PartyId;
+	bool bLeader = false;
+};
 
 /**
  *  Simple GameMode for a first person shooter game
@@ -62,6 +73,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=500))
 	int32 WildCrateCount = 30;
 
+	/** On maps with outposts: barrels scattered in the open on top of the outpost barrels */
+	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=1000))
+	int32 WildBarrelCount = 80;
+
 	/** On maps with outposts: how far from the map centre wild crates can appear */
 	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=500, Units="cm"))
 	float WildCrateRadius = 130000.f;
@@ -76,13 +91,23 @@ protected:
 	TArray<TWeakObjectPtr<AVectraPOIMarker>> POIs;
 
 	/** Spawns one crate of the given type at a random spot. Returns true on success */
-	bool SpawnLootCrate(bool bMilitary);
+	bool SpawnLootCrate(EVectraContainerType Type);
 
 	/** Spawns one crate around an outpost, or anywhere in the wild when Home is null */
-	bool SpawnLootCrateNear(bool bMilitary, AVectraPOIMarker* Home);
+	bool SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home);
 
 	/** Spawns a crate of the given type at a ground point */
-	AVectraLootContainer* SpawnCrateAt(bool bMilitary, const FVector& GroundPoint);
+	AVectraLootContainer* SpawnCrateAt(EVectraContainerType Type, const FVector& GroundPoint);
+
+	/** Respawn delay for a container type (better loot takes longer to come back) */
+	float GetRespawnDelay(EVectraContainerType Type) const;
+
+	/** Server events (cargo airship...). Spawned at BeginPlay */
+	UPROPERTY(EditAnywhere, Category="Vectra|Events")
+	TSubclassOf<AVectraEventManager> EventManagerClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AVectraEventManager> EventManager;
 
 	/** Spawns the starting set of crates */
 	void SpawnInitialLoot();
@@ -92,12 +117,28 @@ protected:
 
 	FTimerHandle InitialLootTimer;
 
+	// ---------- Vectra: Steam parties become teams ----------
+
+	/** Party id (and leader flag) from each joining player's login options, until PostLogin uses it */
+	TArray<FVectraPendingParty> PendingParties;
+
+	/** Hands pending parties to the world state (it may not exist yet while a listen server loads) */
+	void ProcessPendingParties();
+
+	FTimerHandle PartyTimer;
+
 protected:
 
 	/** Gameplay initialization */
 	virtual void BeginPlay() override;
 
 public:
+
+	/** Reads ?Party=<id> (?PartyLead=1) that the menu adds when a Steam party joins */
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal = TEXT("")) override;
+
+	/** Puts the new player on their party's team */
+	virtual void PostLogin(APlayerController* NewPlayer) override;
 
 	/** A player who logged off alive wakes up in their sleeping body instead of spawning a new one */
 	virtual void RestartPlayer(AController* NewPlayer) override;

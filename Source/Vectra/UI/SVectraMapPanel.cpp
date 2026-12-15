@@ -261,25 +261,15 @@ int32 SVectraMapPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		}
 	}
 
-	// teammates we can see (far away ones aren't sent to us by the server)
-	const FString MyId = UVectraBuildingSubsystem::GetPlayerId(Character.Get());
-	const AVectraWorldState* State = AVectraWorldState::Get(Character.Get());
-	if (State && !MyId.IsEmpty())
+	// teammates, any distance away (green = up, red = downed, grey = asleep)
+	for (const FVectraTeammateSpot& Mate : Character->GetTeammateSpots())
 	{
-		for (TActorIterator<AShooterCharacter> It(World); It; ++It)
-		{
-			if (*It == Character.Get() || It->IsDead())
-			{
-				continue;
-			}
-			const FString OtherId = UVectraBuildingSubsystem::GetPlayerId(*It);
-			if (OtherId.IsEmpty() || !State->AreTeammates(MyId, OtherId))
-			{
-				continue;
-			}
-			const FVector2f P = WorldToMap(Rect, It->GetActorLocation());
-			DrawBox(IconLayer, P - FVector2f(4.f, 4.f), FVector2f(8.f, 8.f), TeamColor, WhiteBrush());
-		}
+		const FVector2f P = WorldToMap(Rect, Mate.Location);
+		const FLinearColor MateTint = Mate.State == 1 ? FLinearColor(1.f, 0.3f, 0.25f, 1.f) : (Mate.State == 2 ? FLinearColor(0.6f, 0.6f, 0.6f, 1.f) : TeamColor);
+		DrawBox(IconLayer, P - FVector2f(6.f, 6.f), FVector2f(12.f, 12.f), FLinearColor(0.f, 0.f, 0.f, 0.8f), WhiteBrush());
+		DrawBox(IconLayer + 1, P - FVector2f(4.f, 4.f), FVector2f(8.f, 8.f), MateTint, WhiteBrush());
+		const FString Label = Mate.State == 1 ? Mate.Name + TEXT(" (down)") : (Mate.State == 2 ? Mate.Name + TEXT(" (asleep)") : Mate.Name);
+		DrawLabel(IconLayer + 1, Label, LabelFont, P + FVector2f(0.f, 7.f), MateTint);
 	}
 
 	// you, with a line for where you're looking
@@ -289,14 +279,16 @@ int32 SVectraMapPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 		const float Yaw = (PC && PC->PlayerCameraManager) ? PC->PlayerCameraManager->GetCameraRotation().Yaw : Character->GetActorRotation().Yaw;
 		const FVector Dir = FRotator(0.f, Yaw, 0.f).Vector();
 		DrawLine(IconLayer, P, P + FVector2f(float(Dir.X), float(Dir.Y)) * 18.f, SelfColor, 2.f);
-		DrawBox(IconLayer + 1, P - FVector2f(5.f, 5.f), FVector2f(10.f, 10.f), SelfColor, WhiteBrush());
+		DrawBox(IconLayer + 1, P - FVector2f(7.f, 7.f), FVector2f(14.f, 14.f), FLinearColor(0.f, 0.f, 0.f, 0.8f), WhiteBrush());
+		DrawBox(IconLayer + 2, P - FVector2f(5.f, 5.f), FVector2f(10.f, 10.f), SelfColor, WhiteBrush());
+		DrawLabel(IconLayer + 2, TEXT("You"), LabelFont, P + FVector2f(0.f, 8.f), SelfColor);
 	}
 
 	// help line
 	DrawLabel(IconLayer, TEXT("Left click: ping    Right click: mark your base    Click a ping: remove it    M: close"), LabelFont,
 		FVector2f(W * 0.5f, Rect.Max.Y + 10.f), FLinearColor(1.f, 1.f, 1.f, 0.85f));
 
-	return IconLayer + 1;
+	return IconLayer + 2;
 }
 
 FReply SVectraMapPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

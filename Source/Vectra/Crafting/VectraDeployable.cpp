@@ -4,15 +4,20 @@
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraLootContainer.h"
 #include "ShooterProjectile.h"
+#include "Combat/VectraCharge.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 
 float VectraDeploy::ScaleDamage(float Damage, const AActor* DamageCauser)
 {
-	if (const AShooterProjectile* Projectile = Cast<AShooterProjectile>(DamageCauser))
+	if (VectraDamage::IsExplosive(DamageCauser))
 	{
-		return Projectile->IsExplosive() ? Damage : Damage * 0.05f;
+		return Damage;
+	}
+	if (Cast<AShooterProjectile>(DamageCauser))
+	{
+		return Damage * 0.05f;
 	}
 	return Damage * 0.5f;   // melee and anything else
 }

@@ -62,6 +62,9 @@ public:
 	/** Server, dev cheat: both abilities ready now */
 	void DevResetCooldowns();
 
+	/** Fires on every machine after the character changes (skins, art hooks) */
+	FSimpleMulticastDelegate OnHeroChanged;
+
 	/** True while Vex's grapple is pulling us */
 	bool IsGrappling() const { return bGrappling; }
 

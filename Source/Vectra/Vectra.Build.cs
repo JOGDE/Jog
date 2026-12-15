@@ -20,10 +20,17 @@ public class Vectra : ModuleRules
 			"UMG",
 			"Slate",
 			"SlateCore", "CoreOnline",
-			"NavigationSystem"
+			"NavigationSystem",
+			// server browser, Steam friends and parties (sessions): Steam in the game, Null (LAN) in the editor
+			"OnlineSubsystem",
+			"OnlineSubsystemUtils"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
+
+		// Steam is picked by config ([OnlineSubsystem] in DefaultEngine.ini), never called directly,
+		// so it only has to be loaded at runtime
+		DynamicallyLoadedModuleNames.Add("OnlineSubsystemSteam");
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Vectra",
@@ -37,10 +44,5 @@ public class Vectra : ModuleRules
 
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
-
-		// Uncomment if you are using online features
-		// PrivateDependencyModuleNames.Add("OnlineSubsystem");
-
-		// To include OnlineSubsystemSteam, add it to the plugins section in your uproject file with the Enabled attribute set to true
 	}
 }

@@ -68,6 +68,23 @@ struct FVectraMapPing
 	FString Key;
 };
 
+/** Where a teammate is, for the map (sent only to their team, every second) */
+USTRUCT()
+struct FVectraTeammateSpot
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Name;
+
+	UPROPERTY()
+	FVector_NetQuantize Location = FVector::ZeroVector;
+
+	/** 0 = up, 1 = downed, 2 = asleep (logged off) */
+	UPROPERTY()
+	uint8 State = 0;
+};
+
 /** A player that isn't on a team still has a character picked */
 USTRUCT()
 struct FVectraSoloHero
@@ -114,6 +131,15 @@ public:
 	/** Name of whoever invited this player (empty = no invite) */
 	FString GetPendingInviter(const FString& PlayerId) const;
 
+	/**
+	 *  Server: a player joined with ?Party=<id> (a Steam party from the main menu). Players of the same
+	 *  party end up on one team, the same kind of team the T invite makes. Called at login.
+	 *  - the party's first arrival waits; the second one makes the team (the party leader leads it)
+	 *  - a party member already on a team (e.g. from earlier this wipe) brings the party to that team
+	 *  - someone on a different team stays there (leaving is their call) and gets told
+	 */
+	void JoinParty(const FString& PlayerId, const FString& PlayerName, const FString& PartyId, bool bPartyLeader);
+
 	// ---------- characters ----------
 
 	uint8 GetHero(const FString& PlayerId) const;
@@ -139,6 +165,9 @@ public:
 	void PushPings() const;
 
 	void ExportPings(TArray<FVectraMapPing>& Out) const;
+
+	/** Server, every second: tells each team member where the rest of the team is */
+	void PushTeammateSpots();
 	void ImportPings(const TArray<FVectraMapPing>& In);
 
 	// ---------- wipes ----------
@@ -149,6 +178,10 @@ public:
 	UPROPERTY(Replicated)
 	int32 WipeNumber = 1;
 
+	/** UTC unix time this wipe started (server browser: "wiped 2d ago") */
+	UPROPERTY(Replicated)
+	int64 WipeStartUnix = 0;
+
 	/** "6d 4h 12m" */
 	FString GetWipeCountdownText() const;
 
@@ -158,6 +191,7 @@ public:
 	void ImportTeams(const TArray<FVectraTeam>& InTeams, const TArray<FVectraSoloHero>& InSolo);
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void BeginPlay() override;
 
 protected:
 
@@ -179,4 +213,13 @@ protected:
 	void MovePings(const FString& FromKey, const FString& ToKey);
 	TMap<FString, TArray<FVectraMapPing>> Pings;
 	int32 NextPingId = 1;
+
+	/** Server only: party id -> players of it seen since the server started; party leaders */
+	TMap<FString, TArray<FString>> PartyMembers;
+	TSet<FString> PartyLeaders;
+
+	/** Tells a player something if their character is around (at login it may not be yet) */
+	void NoticeTo(const FString& PlayerId, const FString& Message) const;
+
+	FTimerHandle TeammateSpotsTimer;
 };

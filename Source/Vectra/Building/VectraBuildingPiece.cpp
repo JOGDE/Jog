@@ -1,6 +1,7 @@
 // Vectra - one placed building piece (foundation, wall, floor, door...)
 
 #include "Building/VectraBuildingPiece.h"
+#include "Combat/VectraCharge.h"
 #include "Building/VectraCollisionBoxes.h"
 #include "Crafting/VectraDeployable.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -519,8 +520,7 @@ float AVectraBuildingPiece::TakeDamage(float Damage, struct FDamageEvent const& 
 	}
 
 	// bullets barely scratch anything better than twig; explosives are what raids are made of
-	const AShooterProjectile* Projectile = Cast<AShooterProjectile>(DamageCauser);
-	const bool bExplosive = Projectile && Projectile->IsExplosive();
+	const bool bExplosive = VectraDamage::IsExplosive(DamageCauser);
 
 	float Scale = 1.f;
 	if (!bExplosive)

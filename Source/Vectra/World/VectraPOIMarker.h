@@ -10,6 +10,14 @@ class UInstancedStaticMeshComponent;
 class UTextRenderComponent;
 class UMaterialInstanceDynamic;
 
+/** One access-chip vault at an outpost (location local to the marker) */
+struct FVectraVaultSpot
+{
+	FVector Location = FVector::ZeroVector;
+	float Yaw = 0.f;
+	int32 ChipTier = 1;
+};
+
 /**
  *  Placed by the world generator at every outpost.
  *  Builds simple climbable grey-box buildings (roofs, ramps, catwalks) from its name and tier,
@@ -52,8 +60,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="POI")
 	bool bBuildBlockout = true;
 
+	/** Breakable barrels kept around this outpost (-1 = by tier) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="POI|Loot")
+	int32 BarrelCount = -1;
+
+	/** Spawn access-chip vaults at this outpost (tier 2: one Mk1 vault, tier 3: a Mk2 vault and the Mk3 core) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="POI|Loot")
+	bool bSpawnVaults = true;
+
 	int32 GetCrateCount() const;
 	int32 GetMilitaryCrateCount() const;
+	int32 GetEliteCrateCount() const;
+	int32 GetBarrelCount() const;
+	int32 GetFoodCrateCount() const;
+	int32 GetMedCrateCount() const;
+
+	/** Where this outpost's vaults go (local to the marker), so the blockout keeps those spots clear */
+	void GetVaultSpots(TArray<FVectraVaultSpot>& OutSpots) const;
 	float GetRadiusCm() const { return RadiusMeters * 100.f; }
 
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -72,6 +95,12 @@ protected:
 	void AddBuilding(FRandomStream& Rand, const FVector& BaseCentre, float Width, float Depth, float Height, float Yaw);
 
 	void ApplyColor();
+
+	/** Server: spawns the access-chip vaults */
+	void SpawnVaults();
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> SpawnedVaults;
 
 	UPROPERTY(VisibleAnywhere, Category="Components")
 	UInstancedStaticMeshComponent* Boxes;
