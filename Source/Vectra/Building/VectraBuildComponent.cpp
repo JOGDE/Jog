@@ -695,11 +695,15 @@ void UVectraBuildComponent::ServerPlaceDeployable_Implementation(FName Item, FVe
 		return;
 	}
 
-	FActorSpawnParameters Spawn;
-	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AActor* Placed = GetWorld()->SpawnActor<AActor>(Info->Class, Hit.ImpactPoint, FRotator(0.f, Yaw, 0.f), Spawn);
+	const FTransform SpawnTransform(FRotator(0.f, Yaw, 0.f), Hit.ImpactPoint);
+	AActor* Placed = GetWorld()->SpawnActorDeferred<AActor>(Info->Class, SpawnTransform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Placed)
 	{
+		if (IVectraDeployable* Deployable = Cast<IVectraDeployable>(Placed))
+		{
+			Deployable->InitDeployed(Info->Variant, UVectraBuildingSubsystem::GetPlayerId(Character));
+		}
+		Placed->FinishSpawning(SpawnTransform);
 		Character->GetInventory()->RemoveItem(Item, 1);
 	}
 }

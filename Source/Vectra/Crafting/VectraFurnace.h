@@ -41,6 +41,9 @@ public:
 	virtual float GetDeployHealth() const override { return Health; }
 	virtual float GetDeployMaxHealth() const override { return VectraDeploy::MaxHealth; }
 	virtual bool CanPickUp(FText& OutReason) const override;
+	virtual void SetDeployHealth(float NewHealth) override { Health = NewHealth; }
+	virtual void WriteSaveExtra(TArray<FString>& Out) const override { Out.Add(bSwitchedOn ? TEXT("1") : TEXT("0")); }
+	virtual void ReadSaveExtra(const TArray<FString>& In) override { if (In.Num() > 0 && In[0] == TEXT("1")) { SetSwitchedOn(true); } }
 	virtual void ScheduleSupportCheck() override;
 
 	virtual float TakeDamage(float Damage, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;

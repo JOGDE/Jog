@@ -28,6 +28,7 @@
 #include "Building/VectraBuildComponent.h"
 #include "Gathering/VectraGatherComponent.h"
 #include "Crafting/VectraCraftingComponent.h"
+#include "Survival/VectraSurvivalComponent.h"
 #include "Crafting/VectraFurnace.h"
 #include "UI/SVectraGameHUD.h"
 #include "Components/CapsuleComponent.h"
@@ -49,6 +50,7 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 	BuildComponent = CreateDefaultSubobject<UVectraBuildComponent>(TEXT("BuildComponent"));
 	GatherComponent = CreateDefaultSubobject<UVectraGatherComponent>(TEXT("GatherComponent"));
 	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
+	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
 }
 
 void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -200,6 +202,10 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		return 0.0f;
 	}
 
+	// armor and character passives
+	Damage = ModifyIncomingDamage(Damage, DamageEvent, DamageCauser);
+	LastDamageTime = GetWorld()->GetTimeSeconds();
+
 	// Reduce HP
 	CurrentHP -= Damage;
 
@@ -278,6 +284,12 @@ void AShooterCharacter::DoStartFiring()
 
 	// building plan / hammer use the click instead of a gun
 	if (BuildComponent && BuildComponent->HandlePrimary())
+	{
+		return;
+	}
+
+	// bandages, syringes, food and water
+	if (SurvivalComponent && SurvivalComponent->HandlePrimary())
 	{
 		return;
 	}
@@ -1456,5 +1468,46 @@ void AShooterCharacter::ServerToggleFurnace_Implementation()
 	if (bTurnOn && !Furnace->IsSwitchedOn())
 	{
 		ClientNotice(TEXT("Put wood in the furnace first"));
+	}
+}
+
+void AShooterCharacter::Heal(float Amount)
+{
+	if (!HasAuthority() || IsDead() || Amount <= 0.0f)
+	{
+		return;
+	}
+
+	CurrentHP = FMath::Min(MaxHP, CurrentHP + Amount);
+	OnDamaged.Broadcast(FMath::Max(0.0f, CurrentHP / MaxHP));
+}
+
+void AShooterCharacter::TakeStarvationDamage(float Amount)
+{
+	if (!HasAuthority() || IsDead())
+	{
+		return;
+	}
+
+	CurrentHP -= Amount;
+	LastDamageTime = GetWorld()->GetTimeSeconds();
+	if (CurrentHP <= 0.0f)
+	{
+		Die();
+	}
+	OnDamaged.Broadcast(FMath::Max(0.0f, CurrentHP / MaxHP));
+}
+
+float AShooterCharacter::GetTimeSinceDamaged() const
+{
+	return GetWorld() ? float(GetWorld()->GetTimeSeconds() - LastDamageTime) : 100.0f;
+}
+
+void AShooterCharacter::SetHealthDirect(float Value)
+{
+	if (HasAuthority())
+	{
+		CurrentHP = FMath::Clamp(Value, 1.0f, MaxHP);
+		OnDamaged.Broadcast(CurrentHP / MaxHP);
 	}
 }

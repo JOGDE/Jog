@@ -16,6 +16,7 @@ enum class EVectraNodeType : uint8
 	MetalOre,
 	SulfurOre,
 	Hemp,        // pick with E for cloth
+	BerryBush,   // pick with E for berries (food + a little water)
 	Count UMETA(Hidden)
 };
 
@@ -39,6 +40,9 @@ namespace VectraGather
 
 	VECTRA_API bool IsTree(EVectraNodeType Type);
 	VECTRA_API bool IsOre(EVectraNodeType Type);
+
+	/** Picked by hand with the interact key */
+	VECTRA_API bool IsPickable(EVectraNodeType Type);
 
 	/** Main resource a node gives, and how much it holds when it spawns */
 	VECTRA_API FName GetPrimaryItem(EVectraNodeType Type);

@@ -101,6 +101,7 @@ void UVectraResourceSubsystem::SpawnInitialNodes()
 		{ 'j', EVectraNodeType::MetalOre,   40 },
 		{ 'j', EVectraNodeType::SulfurOre,  20 },
 		{ 'j', EVectraNodeType::Hemp,      220 },
+		{ 'j', EVectraNodeType::BerryBush, 160 },
 
 		{ 'd', EVectraNodeType::DeadTree,   90 },
 		{ 'd', EVectraNodeType::Cactus,    140 },
@@ -108,6 +109,7 @@ void UVectraResourceSubsystem::SpawnInitialNodes()
 		{ 'd', EVectraNodeType::MetalOre,   90 },
 		{ 'd', EVectraNodeType::SulfurOre,  80 },
 		{ 'd', EVectraNodeType::Hemp,       60 },
+		{ 's', EVectraNodeType::BerryBush,  60 },
 
 		{ 's', EVectraNodeType::PineTree,  700 },
 		{ 's', EVectraNodeType::StoneOre,  150 },

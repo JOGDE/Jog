@@ -50,6 +50,16 @@ int32 AVectraWorkbench::GetWorkbenchLevelNear(const UWorld* World, const FVector
 	return Best;
 }
 
+FName AVectraWorkbench::GetDeployItem() const
+{
+	return Level >= 3 ? FName(TEXT("workbench3")) : Level == 2 ? FName(TEXT("workbench2")) : FName(TEXT("workbench1"));
+}
+
+void AVectraWorkbench::InitDeployed(int32 Variant, const FString& PlacerId)
+{
+	Level = FMath::Clamp(Variant, 1, 3);
+}
+
 FText AVectraWorkbench::GetInteractPrompt() const
 {
 	return FText::FromString(FString::Printf(TEXT("Workbench Level %d  (%d HP)  -  open your inventory (Tab) nearby to craft"), Level, FMath::CeilToInt(Health)));
@@ -250,6 +260,56 @@ void AVectraWorkbench::BuildProp()
 	K.Box(C::Rust, FVector(90, 40, 2), FVector(50, 8, 3), FRotator(0, 30, 0));          // scrap bars
 	K.Box(C::Wood, FVector(85, 70, 2.5f), FVector(60, 9, 4), FRotator(0, -20, 0));
 	K.Box(C::Steel, FVector(75, -60, 2), FVector(25, 5, 3), FRotator(0, 70, 0));
+
+	// ---------------- level 2: a welding cart and a steel parts cabinet beside the bench
+	if (Level >= 2)
+	{
+		FVectraPropKit::AddCollider(this, RootComponent, FVector(10, -165, 70), FVector(60, 50, 140));
+		// parts cabinet (left side)
+		K.Box(C::Steel, FVector(10, -165, 70), FVector(56, 46, 140));
+		for (int32 i = 0; i < 5; ++i)
+		{
+			K.Box(C::Galvanized, FVector(38.5f, -165, 18 + i * 26), FVector(1, 40, 22));      // drawers
+			K.Box(C::Black, FVector(39.5f, -165, 26 + i * 26), FVector(1, 14, 2));            // handles
+		}
+		K.Box(C::Red, FVector(10, -165, 141), FVector(56, 46, 2));
+		// welding bottles strapped to the cabinet
+		K.Cyl(C::Red, FVector(-28, -150, 60), FVector(18, 18, 120));
+		K.Cyl(C::Steel, FVector(-28, -150, 124), FVector(8, 8, 8));
+		K.Cyl(C::Copper, FVector(-28, -180, 55), FVector(16, 16, 110));
+		K.Cyl(C::Steel, FVector(-28, -180, 113), FVector(7, 7, 8));
+		K.Box(C::Black, FVector(-28, -165, 80), FVector(22, 50, 3));
+		// welding torch hose on the worktop
+		K.Box(C::Black, FVector(20, -60, 96), FVector(1.5f, 50, 1.5f), FRotator(0, 35, 0));
+		K.Cyl(C::Steel, FVector(35, -85, 97), FVector(3, 3, 18), FRotator(90, 35, 0));
+		// green paint stripe on the shelter beams so you can tell the levels apart
+		K.Box(C::Yellow, FVector(63, 0, 252), FVector(12.5f, 120, 4));
+	}
+
+	// ---------------- level 3: a lathe on its own stand and a generator
+	if (Level >= 3)
+	{
+		FVectraPropKit::AddCollider(this, RootComponent, FVector(10, 175, 60), FVector(70, 60, 120));
+		// generator
+		K.Box(C::Red, FVector(10, 175, 35), FVector(70, 56, 50));
+		K.Box(C::Black, FVector(10, 175, 64), FVector(60, 46, 8));
+		K.Cyl(C::Steel, FVector(46, 175, 35), FVector(30, 30, 4), FRotator(0, 90, 90));   // flywheel cover
+		K.Cyl(C::Black, FVector(-20, 160, 72), FVector(6, 6, 16));                        // exhaust
+		for (float Y : { 150.f, 200.f })
+		{
+			K.Box(C::Black, FVector(10, Y, 5), FVector(70, 6, 10));                       // frame rails
+		}
+		// lathe on top of the generator frame
+		K.Box(C::Steel, FVector(10, 175, 82), FVector(20, 56, 10));
+		K.Box(C::RustDark, FVector(10, 152, 98), FVector(22, 14, 26));                    // headstock
+		K.Box(C::RustDark, FVector(10, 198, 94), FVector(18, 10, 18));                    // tailstock
+		K.Cyl(C::Galvanized, FVector(10, 175, 98), FVector(5, 5, 40), FRotator(0, 0, 90)); // workpiece
+		K.Cyl(C::Steel, FVector(28, 150, 100), FVector(10, 10, 3), FRotator(0, 90, 0));    // chuck wheel
+		// cable from the generator to the bench
+		K.Box(C::Black, FVector(30, 120, 2), FVector(1.5f, 60, 1.5f), FRotator(0, 15, 0));
+		// blue stripe on the back beam
+		K.Box(C::LampGlass, FVector(-53, 0, 258), FVector(12.5f, 120, 4));
+	}
 }
 
 float AVectraWorkbench::TakeDamage(float Damage, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)

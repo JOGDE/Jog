@@ -33,6 +33,19 @@ public:
 
 	/** Server: something under it may be gone; check again shortly */
 	virtual void ScheduleSupportCheck() = 0;
+
+	/** Server, before the actor finishes spawning: the item's variant (workbench level, box size) and who placed it */
+	virtual void InitDeployed(int32 Variant, const FString& PlacerId) {}
+
+	/** Variant used to rebuild it from a save */
+	virtual int32 GetDeployVariant() const { return 0; }
+
+	/** Server: health from a save */
+	virtual void SetDeployHealth(float NewHealth) {}
+
+	/** Extra state for saving (furnace on, bag owner...) */
+	virtual void WriteSaveExtra(TArray<FString>& Out) const {}
+	virtual void ReadSaveExtra(const TArray<FString>& In) {}
 };
 
 namespace VectraDeploy

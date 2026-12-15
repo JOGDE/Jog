@@ -14,6 +14,7 @@ class UPawnNoiseEmitterComponent;
 class UInputMappingContext;
 class UVectraBuildComponent;
 class UVectraGatherComponent;
+class UVectraSurvivalComponent;
 class UVectraCraftingComponent;
 class UVectraInventoryComponent;
 class AVectraLootContainer;
@@ -52,6 +53,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** Crafting queue */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraCraftingComponent* CraftingComponent;
+
+	/** Food, water and healing items */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraSurvivalComponent* SurvivalComponent;
 
 protected:
 
@@ -129,6 +134,9 @@ protected:
 	/** Current HP remaining to this character (server-owned, replicated) */
 	UPROPERTY(ReplicatedUsing=OnRep_CurrentHP)
 	float CurrentHP = 0.0f;
+
+	/** Server time of the last damage we took */
+	double LastDamageTime = -100.0;
 
 	/** Recoil still waiting to be applied to the view (degrees). Spread over a few frames so kicks feel smooth */
 	FVector2D PendingRecoil = FVector2D::ZeroVector;
@@ -358,6 +366,25 @@ public:
 	UVectraGatherComponent* GetGatherComponent() const { return GatherComponent; }
 
 	UVectraCraftingComponent* GetCraftingComponent() const { return CraftingComponent; }
+
+	UVectraSurvivalComponent* GetSurvivalComponent() const { return SurvivalComponent; }
+
+	// ---------- Vectra: health ----------
+
+	float GetHealth() const { return CurrentHP; }
+	float GetMaxHealth() const { return MaxHP; }
+
+	/** Server: add health (clamped to max) */
+	void Heal(float Amount);
+
+	/** Server: damage from hunger / thirst / cold that ignores armor */
+	void TakeStarvationDamage(float Amount);
+
+	/** Server: seconds since we last took damage */
+	float GetTimeSinceDamaged() const;
+
+	/** Server: put health straight to a value (loading a save) */
+	void SetHealthDirect(float Value);
 
 	/** Server: drops items on the ground in front of the player (e.g. crafted with a full inventory) */
 	void DropItemAtFeet(FName ItemId, int32 Amount);

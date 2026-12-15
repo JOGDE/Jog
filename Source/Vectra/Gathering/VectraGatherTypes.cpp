@@ -48,6 +48,11 @@ namespace VectraGather
 		return Type == EVectraNodeType::StoneOre || Type == EVectraNodeType::MetalOre || Type == EVectraNodeType::SulfurOre;
 	}
 
+	bool IsPickable(EVectraNodeType Type)
+	{
+		return Type == EVectraNodeType::Hemp || Type == EVectraNodeType::BerryBush;
+	}
+
 	FName GetPrimaryItem(EVectraNodeType Type)
 	{
 		switch (Type)
@@ -56,6 +61,7 @@ namespace VectraGather
 		case EVectraNodeType::MetalOre:  return TEXT("metal_ore");
 		case EVectraNodeType::SulfurOre: return TEXT("sulfur_ore");
 		case EVectraNodeType::Hemp:      return TEXT("cloth");
+		case EVectraNodeType::BerryBush: return TEXT("berries");
 		case EVectraNodeType::Cactus:    return TEXT("cloth");   // cactus fibre
 		default:                         return TEXT("wood");
 		}
@@ -73,18 +79,23 @@ namespace VectraGather
 		case EVectraNodeType::MetalOre:  return 300;
 		case EVectraNodeType::SulfurOre: return 250;
 		case EVectraNodeType::Hemp:      return 10;
+		case EVectraNodeType::BerryBush: return 4;
 		default:                         return 100;
 		}
 	}
 
 	FName GetSecondaryItem(EVectraNodeType Type)
 	{
+		if (Type == EVectraNodeType::Cactus)
+		{
+			return TEXT("cactus_flesh");
+		}
 		return (Type == EVectraNodeType::MetalOre || Type == EVectraNodeType::SulfurOre) ? FName(TEXT("stone")) : NAME_None;
 	}
 
 	float GetSecondaryRatio(EVectraNodeType Type)
 	{
-		return (Type == EVectraNodeType::MetalOre) ? 0.6f : (Type == EVectraNodeType::SulfurOre) ? 0.5f : 0.f;
+		return (Type == EVectraNodeType::MetalOre) ? 0.6f : (Type == EVectraNodeType::SulfurOre) ? 0.5f : (Type == EVectraNodeType::Cactus) ? 0.1f : 0.f;
 	}
 
 	FText GetNodeName(EVectraNodeType Type)
@@ -99,6 +110,7 @@ namespace VectraGather
 		case EVectraNodeType::MetalOre:  return FText::FromString(TEXT("Metal Ore Node"));
 		case EVectraNodeType::SulfurOre: return FText::FromString(TEXT("Sulfur Ore Node"));
 		case EVectraNodeType::Hemp:      return FText::FromString(TEXT("Hemp"));
+		case EVectraNodeType::BerryBush: return FText::FromString(TEXT("Berry Bush"));
 		default:                         return FText::GetEmpty();
 		}
 	}
