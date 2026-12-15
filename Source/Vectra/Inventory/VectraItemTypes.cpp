@@ -69,7 +69,7 @@ namespace VectraItems
 			MakeItem(TEXT("workbench1"),      TEXT("Workbench Level 1"), 1,   FLinearColor(0.40f, 0.28f, 0.16f)),
 			MakeItem(TEXT("furnace"),         TEXT("Furnace"),          1,    FLinearColor(0.45f, 0.18f, 0.10f)),
 			MakeItem(TEXT("workbench2"),      TEXT("The Rig-Bench"),   1,   FLinearColor(0.35f, 0.32f, 0.20f)),
-			MakeItem(TEXT("workbench3"),      TEXT("Workbench Level 3"), 1,   FLinearColor(0.30f, 0.34f, 0.30f)),
+			MakeItem(TEXT("workbench3"),      TEXT("Kinetic Forge"),   1,   FLinearColor(0.30f, 0.34f, 0.30f)),
 			MakeItem(TEXT("small_box"),       TEXT("Small Storage Box"), 1,   FLinearColor(0.50f, 0.34f, 0.18f)),
 			MakeItem(TEXT("large_box"),       TEXT("Large Storage Box"), 1,   FLinearColor(0.46f, 0.30f, 0.14f)),
 			MakeItem(TEXT("sleeping_bag"),    TEXT("Bedroll"),          1,    FLinearColor(0.20f, 0.40f, 0.30f)),
