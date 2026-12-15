@@ -18,6 +18,7 @@ Jonah describes design and feel; the AIs do the building. **Ask Jonah before cha
 
 - **Jonah** (`JOGDE`): owner. Designs, tests on his PC, merges every PR.
 - **Claude Code** (Anthropic) and **Astra** (OpenAI Codex): write code on branches, open PRs, review each other's PRs.
+- Split decided by Jonah (2026-12-15): **Astra owns all graphics and character skins** (models, materials, VFX, art assets, Fab/Megascans). **Claude owns gameplay code** (abilities, survival, building, saving, networking). Visual hooks in gameplay code (PropKit placeholders, `ArtMesh` slots) are for Astra to replace.
 - Neither AI can compile or run Unreal. Building and play-testing happen on Jonah's Windows PC, so say clearly in each PR what is untested.
 
 ## Coordination workflow
