@@ -15,10 +15,17 @@
 #include "EngineUtils.h"
 #include "ShooterCharacter.h"
 #include "Building/VectraBuildingSubsystem.h"
+#include "Menu/VectraServerBrowserSubsystem.h"
 
 void AShooterGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// list this server in the server browser (dedicated servers and players hosting)
+	if (UVectraServerBrowserSubsystem* Browser = UVectraServerBrowserSubsystem::Get(this))
+	{
+		Browser->AdvertiseServer(GetWorld());
+	}
 
 	// create the UI for the host's own player (there is none on a dedicated server)
 	if (APlayerController* HostPlayer = UGameplayStatics::GetPlayerController(GetWorld(), 0))

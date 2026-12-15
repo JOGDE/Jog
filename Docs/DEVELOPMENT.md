@@ -29,8 +29,10 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Building/` | Rust-style building: pieces, snapping, stability, tool cupboard privilege, build/hammer component |
 | `Gathering/` | Tools, resource nodes (trees, ores, hemp) spawned per biome from `WorldGen/Vectra_BiomeGrid.txt` |
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
-| `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts |
+| `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts, Esc menu. Main menu (`SVectraMainMenu`) |
 | `Combat/` | Gun stats + recoil patterns, armor, the 5 characters (`UVectraAbilityComponent`) and their deployed abilities (`AVectraAbilityActor`) |
+| `Menu/` | Main menu: `AVectraMenuGameMode` / controller, `UVectraServerBrowserSubsystem` (find / join / host / advertise via online sessions), `UVectraProfileSubsystem` (local coins, owned + equipped skins, name, mouse) |
+| `Cosmetics/` | Skin catalog (`FVectraSkinRow` data table + placeholder list), `UVectraCosmeticsComponent` (wears the skin, replicated) |
 | `World/` | POI markers, `AVectraWorldState` (teams, characters picked, wipe timer), `UVectraSaveSubsystem` (world save + weekly wipe) |
 
 ## World generation
@@ -60,9 +62,11 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 - New map each wipe: wipes cycle through `WipeMaps` (`Lvl_Vectra`, `_W2`, `_W3`). W2/W3 are the island rotated 120°/240° around the volcano, made in the editor with `Tools/WorldGen/vectra_make_wipe_maps.py`; their biome grids come from `Tools/WorldGen/vectra_rotate_grid.py`. Maps that don't exist yet are skipped
 - Sleepers: logging off alive leaves your body asleep where you stood (can be killed and looted; saved across restarts; you wake up in it when you rejoin). Art hook: `AShooterCharacter::BP_OnSleepingChanged`
 - `VectraServer.Target.cs`, MaxPlayers 300, net tick/bandwidth settings, net cull distances and dormancy on building pieces
+- Main menu (`Lvl_MainMenu`, made with `Tools/Menu/vectra_make_menu_map.py`): Play = server browser (LAN search, direct connect by IP, recent servers, host a game), skin shop, settings (name, mouse sensitivity, video), quit. Esc (F10 in the editor) in game: resume / leave server / quit. Skins per character bought with coins earned by playing (25 per 10 min, 150 per wipe played an hour; `VectraGiveCoins` dev command); saved on the player's PC for now
 
 **Still to do**
 - Compile + 2-player test of all of the above
 - Art (Astra): terrain textures, trees, grass, rocks, real models for workbench/furnace/boxes, real outpost buildings
 - Run `vectra_make_wipe_maps.py` in the editor to make `Lvl_Vectra_W2`/`_W3` (check the landscape material: a world-space colour map won't rotate with the land)
+- Online backend (Steam or EOS) for an internet server list and server-side skin ownership; menu styling and skin art (Astra)
 - Sleeping pose/animation (Astra), Replication Graph or Iris for 300 players, load testing on a real server

@@ -58,6 +58,9 @@ private:
 	/** Pick one of the five characters (centre) */
 	TSharedRef<SWidget> MakeHeroSelect();
 
+	/** Esc: resume / leave server / quit (centre) */
+	TSharedRef<SWidget> MakePauseMenu();
+
 	/** Pick a sleeping bag or the beach (centre) */
 	TSharedRef<SWidget> MakeDeathScreen();
 

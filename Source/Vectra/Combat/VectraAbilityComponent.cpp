@@ -104,6 +104,9 @@ void UVectraAbilityComponent::OnRep_Hero()
 
 void UVectraAbilityComponent::ApplyPassives()
 {
+	// skins and other looks follow the character (every machine)
+	OnHeroChanged.Broadcast();
+
 	AShooterCharacter* Character = GetCharacter();
 	if (!Character)
 	{
