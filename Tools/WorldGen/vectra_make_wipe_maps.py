@@ -48,14 +48,12 @@ def rotate_point(v, degrees):
 
 
 def make_copy(path, degrees):
-    level_subsystem.save_current_level()
-    if unreal.EditorAssetLibrary.does_asset_exist(path):
-        unreal.EditorAssetLibrary.delete_asset(path)
-    if not unreal.EditorAssetLibrary.duplicate_asset(SOURCE, path):
-        unreal.log_error("[VectraWipe] couldn't copy %s to %s" % (SOURCE, path))
-        return
+    # Open the original, turn it, then "save as" the copy. Duplicating the map asset first and then
+    # opening the duplicate crashes the editor (the duplicate's world stays in memory: "World Memory Leaks").
+    if not level_subsystem.load_level(SOURCE):
+        unreal.log_error("[VectraWipe] couldn't open %s" % SOURCE)
+        return False
 
-    level_subsystem.load_level(path)
     moved = 0
     for actor in actor_subsystem.get_all_level_actors():
         if isinstance(actor, KEEP_CLASSES):
@@ -69,15 +67,27 @@ def make_copy(path, degrees):
         actor.set_actor_location_and_rotation(rotate_point(loc, degrees), new_rot, False, True)
         moved += 1
 
-    level_subsystem.save_current_level()
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, path):
+        unreal.log_error("[VectraWipe] couldn't save %s" % path)
+        return False
+
     unreal.log("[VectraWipe] %s: turned %d actors by %d degrees" % (path, moved, degrees))
+    return True
 
 
 if not unreal.EditorAssetLibrary.does_asset_exist(SOURCE):
     unreal.log_error("[VectraWipe] %s not found" % SOURCE)
 else:
+    # keep any unsaved work in the open map before switching maps
+    level_subsystem.save_current_level()
     for copy_path, angle in COPIES:
-        make_copy(copy_path, angle)
+        if not make_copy(copy_path, angle):
+            break
+    # back to the original, unchanged on disk
     level_subsystem.load_level(SOURCE)
     unreal.log("[VectraWipe] done. Add the maps to WipeMaps in Config/DefaultGame.ini (already listed) and "
                "to Project Settings -> Packaging -> List of maps to include, then play-test each one.")
