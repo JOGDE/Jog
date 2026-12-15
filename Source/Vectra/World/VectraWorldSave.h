@@ -136,4 +136,8 @@ public:
 
 	UPROPERTY()
 	TArray<FVectraSoloHero> SoloHeroes;
+
+	/** Team / solo map marks (bases, pings) */
+	UPROPERTY()
+	TArray<FVectraMapPing> MapPings;
 };

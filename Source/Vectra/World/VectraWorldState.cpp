@@ -210,6 +210,12 @@ bool AVectraWorldState::AcceptInvite(AShooterCharacter* Player, FString& OutMess
 	PushHeroToCharacter(Id);
 	ForceNetUpdate();
 
+	// solo map marks come along into the team
+	const FString TeamKey = FString::Printf(TEXT("T%d"), Team->Id);
+	MovePings(Inviter, TeamKey);
+	MovePings(Id, TeamKey);
+	PushPings();
+
 	OutMessage = TEXT("You joined the team");
 	if (AShooterCharacter* InviterCharacter = FindCharacter(GetWorld(), Inviter))
 	{
@@ -250,6 +256,12 @@ void AVectraWorldState::LeaveTeam(AShooterCharacter* Player)
 
 		if (Team.Members.Num() <= 1)
 		{
+			// whoever is left keeps the team's map marks
+			if (Team.Members.Num() == 1)
+			{
+				MovePings(FString::Printf(TEXT("T%d"), Team.Id), Team.Members[0].Id);
+			}
+
 			// a team of one is no team
 			for (const FVectraTeamMember& M : Team.Members)
 			{
@@ -268,6 +280,7 @@ void AVectraWorldState::LeaveTeam(AShooterCharacter* Player)
 
 		Player->ClientNotice(TEXT("You left the team"));
 		ForceNetUpdate();
+		PushPings();
 		return;
 	}
 }
@@ -407,4 +420,180 @@ void AVectraWorldState::ImportTeams(const TArray<FVectraTeam>& InTeams, const TA
 		}
 	}
 	ForceNetUpdate();
+}
+
+// =====================================================================================
+//  Map pings
+// =====================================================================================
+
+FString AVectraWorldState::PingKeyOf(const FString& PlayerId) const
+{
+	if (const FVectraTeam* Team = FindTeamOf(PlayerId))
+	{
+		return FString::Printf(TEXT("T%d"), Team->Id);
+	}
+	return PlayerId;
+}
+
+void AVectraWorldState::MovePings(const FString& FromKey, const FString& ToKey)
+{
+	if (FromKey == ToKey)
+	{
+		return;
+	}
+
+	TArray<FVectraMapPing> Moving;
+	if (!Pings.RemoveAndCopyValue(FromKey, Moving))
+	{
+		return;
+	}
+
+	TArray<FVectraMapPing>& Target = Pings.FindOrAdd(ToKey);
+	for (FVectraMapPing& Ping : Moving)
+	{
+		// the team keeps one base: the one already there wins
+		if (Ping.Kind == 1 && Target.ContainsByPredicate([](const FVectraMapPing& P) { return P.Kind == 1; }))
+		{
+			continue;
+		}
+		Ping.Key = ToKey;
+		Target.Add(Ping);
+	}
+	while (Target.Num() > MaxPings + 1)
+	{
+		const int32 Oldest = Target.IndexOfByPredicate([](const FVectraMapPing& P) { return P.Kind == 0; });
+		Target.RemoveAt(Oldest == INDEX_NONE ? 0 : Oldest);
+	}
+}
+
+void AVectraWorldState::AddPing(AShooterCharacter* Player, const FVector& Location, uint8 Kind)
+{
+	if (!HasAuthority() || !Player)
+	{
+		return;
+	}
+
+	const FString Id = UVectraBuildingSubsystem::GetPlayerId(Player);
+	if (Id.IsEmpty())
+	{
+		return;
+	}
+	const FString Key = PingKeyOf(Id);
+	TArray<FVectraMapPing>& List = Pings.FindOrAdd(Key);
+
+	FVectraMapPing Ping;
+	Ping.Id = NextPingId++;
+	Ping.Kind = Kind == 1 ? 1 : 0;
+	Ping.Location = FVector(Location.X, Location.Y, 0.f);
+	Ping.By = NameOf(Player);
+	Ping.Key = Key;
+
+	if (Ping.Kind == 1)
+	{
+		List.RemoveAll([](const FVectraMapPing& P) { return P.Kind == 1; });
+	}
+	else
+	{
+		int32 Count = 0;
+		for (const FVectraMapPing& P : List)
+		{
+			Count += P.Kind == 0 ? 1 : 0;
+		}
+		if (Count >= MaxPings)
+		{
+			const int32 Oldest = List.IndexOfByPredicate([](const FVectraMapPing& P) { return P.Kind == 0; });
+			if (Oldest != INDEX_NONE)
+			{
+				List.RemoveAt(Oldest);
+			}
+		}
+	}
+	List.Add(Ping);
+	PushPings();
+
+	// let the team know
+	if (const FVectraTeam* Team = FindTeamOf(Id))
+	{
+		for (const FVectraTeamMember& M : Team->Members)
+		{
+			if (M.Id != Id)
+			{
+				if (AShooterCharacter* Other = FindCharacter(GetWorld(), M.Id))
+				{
+					Other->ClientNotice(FString::Printf(Ping.Kind == 1 ? TEXT("%s marked the base on the map") : TEXT("%s pinged the map"), *Ping.By));
+				}
+			}
+		}
+	}
+}
+
+void AVectraWorldState::RemovePing(AShooterCharacter* Player, int32 PingId)
+{
+	if (!HasAuthority() || !Player)
+	{
+		return;
+	}
+
+	if (TArray<FVectraMapPing>* List = Pings.Find(PingKeyOf(UVectraBuildingSubsystem::GetPlayerId(Player))))
+	{
+		if (List->RemoveAll([PingId](const FVectraMapPing& P) { return P.Id == PingId; }) > 0)
+		{
+			PushPings();
+		}
+	}
+}
+
+TArray<FVectraMapPing> AVectraWorldState::GetPingsFor(const FString& PlayerId) const
+{
+	if (PlayerId.IsEmpty())
+	{
+		return TArray<FVectraMapPing>();
+	}
+	const TArray<FVectraMapPing>* List = Pings.Find(PingKeyOf(PlayerId));
+	return List ? *List : TArray<FVectraMapPing>();
+}
+
+void AVectraWorldState::PushPings() const
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !World)
+	{
+		return;
+	}
+
+	for (TActorIterator<AShooterCharacter> It(World); It; ++It)
+	{
+		if (It->IsPlayerControlled())
+		{
+			It->SetTeamPings(GetPingsFor(UVectraBuildingSubsystem::GetPlayerId(*It)));
+		}
+	}
+}
+
+void AVectraWorldState::ExportPings(TArray<FVectraMapPing>& Out) const
+{
+	Out.Reset();
+	for (const TPair<FString, TArray<FVectraMapPing>>& Pair : Pings)
+	{
+		for (FVectraMapPing Ping : Pair.Value)
+		{
+			Ping.Key = Pair.Key;
+			Out.Add(Ping);
+		}
+	}
+}
+
+void AVectraWorldState::ImportPings(const TArray<FVectraMapPing>& In)
+{
+	Pings.Reset();
+	NextPingId = 1;
+	for (const FVectraMapPing& Ping : In)
+	{
+		if (!Ping.Key.IsEmpty())
+		{
+			Pings.FindOrAdd(Ping.Key).Add(Ping);
+			NextPingId = FMath::Max(NextPingId, Ping.Id + 1);
+		}
+	}
+	PushPings();
 }

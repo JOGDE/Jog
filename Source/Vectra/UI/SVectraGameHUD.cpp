@@ -28,6 +28,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Styling/CoreStyle.h"
+#include "UI/SVectraMapPanel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/SlateRenderer.h"
@@ -528,6 +529,16 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 			[
 				HotbarGrid.ToSharedRef()
 			]
+		]
+
+		// ---------- map (M), on top of everything ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SNew(SVectraMapPanel)
+			.Character(Character)
+			.Visibility_Lambda([this]() { return Character.IsValid() && Character->IsMapOpen() ? EVisibility::Visible : EVisibility::Collapsed; })
 		]
 	];
 }
@@ -1289,7 +1300,10 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 
 	// the camera's yaw, so it also follows Warden's drone
 	const float ViewYaw = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Yaw : PC->GetControlRotation().Yaw;
-	Layer = PaintCompass(AllottedGeometry, OutDrawElements, Layer, ViewYaw);
+	if (!Character->IsMapOpen())
+	{
+		Layer = PaintCompass(AllottedGeometry, OutDrawElements, Layer, ViewYaw);
+	}
 
 	TArray<TPair<FVector, uint8>> Markers;
 	Character->GetActiveMarkers(Markers);
@@ -1393,6 +1407,39 @@ int32 SVectraGameHUD::PaintCompass(const FGeometry& AllottedGeometry, FSlateWind
 		else
 		{
 			DrawCentredText(MarkLayer, FString::FromInt(Deg), NumberFont, X, StripTop + 5.f, Color);
+		}
+	}
+
+	// team pings and the base, at their direction from the camera (or your body)
+	{
+		FVector From = Character->GetActorLocation();
+		if (const APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			if (PC->PlayerCameraManager)
+			{
+				From = PC->PlayerCameraManager->GetCameraLocation();
+			}
+		}
+		for (const FVectraMapPing& Ping : Character->GetTeamPings())
+		{
+			const FVector To = FVector(Ping.Location) - From;
+			if (To.SizeSquared2D() < 1.f)
+			{
+				continue;
+			}
+			const float PingBearing = SVectraMapPanel::BearingOf(FMath::RadiansToDegrees(FMath::Atan2(float(To.Y), float(To.X))));
+			const float Delta = FMath::FindDeltaAngleDegrees(Bearing, PingBearing);
+			if (FMath::Abs(Delta) > DegreesShown * 0.5f)
+			{
+				continue;
+			}
+			const float X = CentreX + Delta * PixelsPerDegree;
+			const bool bBase = Ping.Kind == 1;
+			const FLinearColor PingTint = bBase ? FLinearColor(0.3f, 0.85f, 1.f, 1.f) : FLinearColor(1.f, 0.85f, 0.2f, 1.f);
+			const float Box = bBase ? 10.f : 8.f;
+			DrawBox(MarkLayer, X - Box * 0.5f, StripTop + StripHeight - Box - 1.f, Box, Box, PingTint);
+			DrawCentredText(MarkLayer, FString::Printf(TEXT("%s %dm"), bBase ? TEXT("Base") : TEXT(""), FMath::RoundToInt(float(To.Size2D()) / 100.f)).TrimStart(),
+				NumberFont, X, StripTop + StripHeight + 24.f, PingTint);
 		}
 	}
 
