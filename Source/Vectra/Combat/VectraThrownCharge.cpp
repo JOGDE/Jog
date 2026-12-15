@@ -32,6 +32,7 @@ AVectraThrownCharge::AVectraThrownCharge()
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(Collision);
 	Movement->InitialSpeed = 0.f;
+	Movement->bInitialVelocityInLocalSpace = false;   // Launch hands over a world-space velocity; local space would turn it by the spawn rotation a second time
 	Movement->MaxSpeed = 6000.f;
 	Movement->bRotationFollowsVelocity = true;
 	Movement->Bounciness = 0.3f;
