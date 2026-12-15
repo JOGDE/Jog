@@ -739,6 +739,13 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerGiveResources();
 
+	/** Dev cheat: the raid and base defense set (explosives, launcher, traps, sentry, walls). Type VectraGiveRaidKit in the console */
+	UFUNCTION(Exec)
+	void VectraGiveRaidKit();
+
+	UFUNCTION(Server, Reliable)
+	void ServerGiveRaidKit();
+
 	/** Dev cheat: starts a cargo airship event now. Type VectraCargoEvent in the console */
 	UFUNCTION(Exec)
 	void VectraCargoEvent();
