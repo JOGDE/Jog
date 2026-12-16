@@ -11,6 +11,9 @@
 //   Vectra.AcceptTeamInvite [player, default 1]
 //       That player accepts the team invite they were sent (press T on them first), so revives can be
 //       tested from the host's window alone.
+//   Vectra.LineUpPlayers [metres to the first, default 6] [gap, default 2.5]
+//       Puts every other player in a row straight ahead of the host, facing the host, so gun tricks
+//       (arc chain, rail pierce, harpoon pull) can be tested from the host's window.
 //   Vectra.DownedStatus
 //       Prints every player's downed state, bleed-out, revive and finish progress.
 
@@ -114,5 +117,42 @@ namespace VectraDownedTest
 			FString Message;
 			const bool bOk = State->AcceptInvite(Pawn, Message);
 			UE_LOG(LogTemp, Display, TEXT("[DownedTest] accept invite: %s (%s)"), bOk ? TEXT("joined") : TEXT("failed"), *Message);
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs LineUpCommand(
+		TEXT("Vectra.LineUpPlayers"),
+		TEXT("Server: puts every other player in a row straight ahead of the host. Args: [metres to the first] [gap]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AShooterCharacter* Host = GetPlayerPawn(World, 0);
+			if (!Host)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DownedTest] Vectra.LineUpPlayers needs a spawned host"));
+				return;
+			}
+			const float First = (Args.Num() > 0 ? FCString::Atof(*Args[0]) : 6.f) * 100.f;
+			const float Gap = (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 2.5f) * 100.f;
+			const FRotator Yaw(0.f, Host->GetActorRotation().Yaw, 0.f);
+			const FVector Forward = Yaw.Vector();
+			int32 Placed = 0;
+			for (int32 i = 1; AShooterCharacter* Other = GetPlayerPawn(World, i); ++i)
+			{
+				FVector Spot = Host->GetActorLocation() + Forward * (First + Gap * Placed);
+				// stand them on the ground there (the terrain may be higher or lower than the host)
+				FHitResult Ground;
+				FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(VectraLineUp), false, Other);
+				GroundParams.AddIgnoredActor(Host);
+				if (World->LineTraceSingleByChannel(Ground, Spot + FVector(0.f, 0.f, 3000.f), Spot - FVector(0.f, 0.f, 3000.f), ECC_WorldStatic, GroundParams))
+				{
+					Spot = Ground.ImpactPoint + FVector(0.f, 0.f, Other->GetSimpleCollisionHalfHeight() + 5.f);
+				}
+				Other->TeleportTo(Spot, (-Forward).Rotation(), false, true);
+				if (AController* C = Other->GetController())
+				{
+					C->ClientSetRotation((-Forward).Rotation());
+				}
+				++Placed;
+			}
+			UE_LOG(LogTemp, Display, TEXT("[DownedTest] lined up %d players"), Placed);
 		}));
 }

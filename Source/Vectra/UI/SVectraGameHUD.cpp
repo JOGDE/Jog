@@ -1810,6 +1810,27 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		return Layer;
 	}
 
+	// Jolt-X hit: compass and markers are scrambled (static stripes until Astra makes a real effect)
+	if (Character->IsHudDisrupted())
+	{
+		++Layer;
+		const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
+		const int32 Stripes = 14;
+		const double Seed = FPlatformTime::Seconds() * 30.0;
+		for (int32 i = 0; i < Stripes; ++i)
+		{
+			const float Y = Size.Y * FMath::Frac(float(i) / Stripes + float(FMath::Frac(Seed * 0.37 + i * 0.13)) * 0.05f);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements,
+				Layer,
+				AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, 3.f), FSlateLayoutTransform(FVector2f(0.f, Y))),
+				VectraHUD::WhiteBrush(),
+				ESlateDrawEffect::None,
+				FLinearColor(0.5f, 0.8f, 1.f, 0.18f));
+		}
+		return Layer;
+	}
+
 	// server events (cargo airship landing spot): an orange square you can see from anywhere
 	++Layer;
 	for (TActorIterator<AVectraServerEvent> It(Character->GetWorld()); It; ++It)

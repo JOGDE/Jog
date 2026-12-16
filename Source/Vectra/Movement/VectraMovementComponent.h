@@ -151,6 +151,9 @@ public:
 	/** Set while downed: caps every speed and blocks jumping (0 = off). Set on server and owner alike */
 	float DownedSpeedCap = 0.f;
 
+	/** Adrenaline Pen sprint boost: walking and air speeds are multiplied by this (1 = off). Set on server and owner alike */
+	float SpeedBoost = 1.f;
+
 	// ---------- Input state (set by the character, sent in saved moves) ----------
 
 	bool bWantsToSprint = false;

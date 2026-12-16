@@ -72,6 +72,7 @@ namespace VectraCrafting
 			R(TEXT("Medical"), TEXT("medical_syringe"),1, 1, 4.f, { {TEXT("cloth"), 15}, {TEXT("metal_fragments"), 10} }, 75),
 			R(TEXT("Medical"), TEXT("trauma_kit"),    1, 2,  8.f, { {TEXT("medical_syringe"), 1}, {TEXT("bandage"), 2}, {TEXT("cloth"), 20} }, 150),
 			R(TEXT("Medical"), TEXT("suture_kit"),    1, 2, 10.f, { {TEXT("trauma_kit"), 1}, {TEXT("tech_trash"), 1}, {TEXT("rope"), 2}, {TEXT("cloth"), 15} }, 250),
+			R(TEXT("Medical"), TEXT("grapple_fuel"),  1, 2,  6.f, { {TEXT("tech_trash"), 1}, {TEXT("sulfur"), 20}, {TEXT("metal_fragments"), 30} }, 150),
 			R(TEXT("Medical"), TEXT("phoenix_injector"),1, 3, 12.f, { {TEXT("trauma_kit"), 1}, {TEXT("medical_syringe"), 1}, {TEXT("overcharge_core"), 1}, {TEXT("lava_glass"), 1} }, 500),
 
 			// shields: refill the shield on your chest piece

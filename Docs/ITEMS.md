@@ -163,7 +163,8 @@ Hold one and click to use it, like a bandage. You need a shield vest on. Test: `
 | Item | Rarity | Effect |
 | --- | --- | --- |
 | Cloth Wrap Bandage | Common | 25 HP over 3 s |
-| Adrenaline Pen | Uncommon | +25 now, +15 over 3 s (sprint boost later, see Open questions) |
+| Adrenaline Pen | Uncommon | +25 now, +15 over 3 s, and you run 20% faster for 5 s |
+| Grapple Fuel Canister | Uncommon | Your tactical ability is ready again, for any character (10 s between uses). WB2: 1 Circuit Board, 20 Brimstone, 30 Iron Shards (BP 150) |
 | Medkit-Nano | Rare | +100 instantly |
 | Quantum Suture Kit | Rare | While downed, hold E 8 s to get yourself up (used up). Carrying one: you revive teammates 1.5x faster |
 | Phoenix Injector | Epic | Full HP and full shield over 6 s, plus food and water |
@@ -197,6 +198,22 @@ Hold one and click to throw, like the Slag-Flask. They're for fighting players a
 | Slag Grenade | Common | Bounces, blows after 3 s: up to 80 damage in 3.5 m | WB1: 20 Blast Powder, 30 Iron Shards, 2 Cloth (BP 75) |
 | Shock Grenade | Uncommon | Sticks to what it hits, 1.5 s later: 35 damage and everyone within 3 m is locked in place for 1.25 s | WB2, makes 2: 10 Blast Powder, 1 Circuit Board, 25 Iron Shards (BP 150) |
 | Thermite Cluster | Rare | Bounces, then burns a 2.6 m patch for 8 s (18 damage a second to players, slowly burns wood) | WB2: 40 Brimstone, 30 Charcoal, 25 Iron Shards, 5 Cloth (BP 200) |
+
+## Gun tricks (Jonah approved 2026-12-15; numbers are a first pass)
+
+Each trick sits on top of the gun's fixed recoil pattern. Code: `Combat/VectraGunTricks.cpp`.
+
+| Gun | Trick |
+| --- | --- |
+| Valkyrie-M | 25% less recoil while moving |
+| Apex-47 | 40% less recoil in the air |
+| Overclock LMG | Spins up: half fire rate at the start of a spray, full speed after 10 shots. The "Vented" version has no spin-up |
+| Kinetic-0 | Recoil jump: firing in the air, or straight down, throws you back |
+| Cinder-7 | Hits set the target burning: 3 damage a second for 3 s (a new hit restarts it) |
+| Jolt-X | Hits scramble the target's compass and markers for 2 s |
+| Arc-Welder | Hits arc to the nearest other player within 4 m for 40% damage. "Hyper-Arc" arcs twice |
+| Rail-Spike | Slugs pierce: the next player behind (within 15 m) takes 60%. "Prototype" does 80%, through two |
+| Harpoon-X | A hit yanks the target toward you |
 
 ## Explosives (raiding)
 
@@ -241,9 +258,9 @@ Nothing from the design was dropped. These parts aren't in the game yet, and eac
 1. **Shields**: done (see Shields above). Jonah approved the recommendations on 2026-12-15 ("go with your picks"); items 2-7 below follow, in order.
 2. **Attachments**: done (see Attachments above). Your loot sheet's compatibility rules weren't in the doc I had, so the "Fits" column is my guess. Send the sheet if it differs.
 3. **Grenades**: done (see Grenades above).
-4. **Utility vs. abilities.** Grapple Fuel Canister overlaps Vex's grapple, the Deployable Jump-Pad overlaps a character ability, and the Magnetic Grapple Harness and Overdrive Jetpack are movement (Astra's area). *Recommendation:* make Grapple Fuel a "refill your tactical cooldown" item and leave out the Jump-Pad, Harness and Jetpack so the characters stay special. Jetpack only if you want it, done with Astra.
-5. **Special gun tricks:** Jolt-X HUD disrupt, Valkyrie less recoil when moving, Rail-Spike pierce, Overclock spin-up, Arc-Welder chain beam, Harpoon tether, Kinetic-0 recoil jump, Cinder-7 burn, Apex-47 mid-air accuracy, and the legendary versions' extras. They have their stats and recoil now. *Recommendation:* add the tricks one gun at a time after you've played them.
-6. **Adrenaline Pen sprint boost** touches movement (Astra). *Recommendation:* add it as a 5 s speed buff with Astra.
+4. **Utility vs. abilities**: done as recommended (Grapple Fuel refills the tactical; no Jump-Pad, Harness or Jetpack). Original note: Grapple Fuel Canister overlaps Vex's grapple, the Deployable Jump-Pad overlaps a character ability, and the Magnetic Grapple Harness and Overdrive Jetpack are movement (Astra's area). *Recommendation:* make Grapple Fuel a "refill your tactical cooldown" item and leave out the Jump-Pad, Harness and Jetpack so the characters stay special. Jetpack only if you want it, done with Astra.
+5. **Special gun tricks**: done (see Gun tricks above). Original list: Jolt-X HUD disrupt, Valkyrie less recoil when moving, Rail-Spike pierce, Overclock spin-up, Arc-Welder chain beam, Harpoon tether, Kinetic-0 recoil jump, Cinder-7 burn, Apex-47 mid-air accuracy, and the legendary versions' extras. They have their stats and recoil now. *Recommendation:* add the tricks one gun at a time after you've played them.
+6. **Adrenaline Pen sprint boost**: done, a 5 s +20% speed buff through a small `SpeedBoost` hook in Astra's movement component (flagged on #12).
 7. **Quantum Suture Kit** (revive): done. Downed, hold E 8 s to get yourself up (uses the kit); carrying one makes your teammate revives 1.5x faster. Rare, WB2 (1 Medkit-Nano, 1 Circuit Board, 2 Cordage, 15 Cloth, BP 250). See "Downed and revive" in `DESIGN.md`.
 8. **Weapon disassembly** (duplicates break down for 25/50/100 Flux-Core). The recycler thread is building this.
 9. **"Per match" and "final circle" airdrops.** Vectra has no match or circle. *Recommendation:* the thrown Airdrop Signal plus the cargo airship cover this.

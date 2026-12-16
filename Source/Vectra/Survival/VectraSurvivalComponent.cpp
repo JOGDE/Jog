@@ -4,6 +4,7 @@
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraItemTypes.h"
 #include "Combat/VectraShieldTypes.h"
+#include "Combat/VectraAbilityComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/World.h"
 #include "ShooterCharacter.h"
@@ -52,7 +53,10 @@ const FVectraConsumable* UVectraSurvivalComponent::GetConsumable(FName Item)
 		// Jonah's loot design: Cloth Wrap Bandage 25 over 3 s, Adrenaline Pen 40, Medkit-Nano 100 now,
 		// Phoenix Injector full heal and full shield over 6 s
 		C(TEXT("bandage"),          0.f, 25.f, 3.f,   0.f,   0.f,  3.0f),
-		C(TEXT("medical_syringe"), 25.f, 15.f, 3.f,   0.f,   0.f,  2.5f),
+		// Adrenaline Pen also gives a 5 s, +20% run speed boost (Jonah approved, 2026-12-15)
+		[&]() { FVectraConsumable X = C(TEXT("medical_syringe"), 25.f, 15.f, 3.f, 0.f, 0.f, 2.5f); X.SpeedBoost = 1.2f; X.SpeedSeconds = 5.f; return X; }(),
+		// Grapple Fuel Canister: tactical ability ready again, for any character (Jonah approved the pick)
+		[&]() { FVectraConsumable X = C(TEXT("grapple_fuel"), 0.f, 0.f, 0.f, 0.f, 0.f, 10.0f); X.bRefillsTactical = true; return X; }(),
 		C(TEXT("trauma_kit"),     100.f,  0.f, 0.f,   0.f,   0.f,  5.0f),
 		[&]() { FVectraConsumable X = C(TEXT("phoenix_injector"), 0.f, 100.f, 6.f, 100.f, 50.f, 6.0f); X.Shield = 150.f; X.ShieldSeconds = 6.f; return X; }(),
 		// shields (Jonah's loot design): need a shield chest piece worn; 150 fills any vest
@@ -139,9 +143,16 @@ void UVectraSurvivalComponent::ServerUseHeld_Implementation()
 	const float MaxShield = VectraShields::GetMaxShield(Character->GetWearInventory());
 	const bool bWantsShield = Use->Shield > 0.f && MaxShield > 0.f
 		&& VectraShields::GetShield(Character->GetWearInventory()) + ShieldPool < MaxShield - 0.5f;
-	if (!(bHeals && bHurt) && !bWantsFood && !bWantsWater && !bWantsShield)
+	UVectraAbilityComponent* Abilities = Character->GetAbilityComponent();
+	const bool bWantsTactical = Use->bRefillsTactical && Abilities && Abilities->GetTacticalCooldownLeft() > 0.f;
+	const bool bWantsBoost = Use->SpeedBoost > 1.f;
+	if (!(bHeals && bHurt) && !bWantsFood && !bWantsWater && !bWantsShield && !bWantsTactical && !bWantsBoost)
 	{
-		if (Use->Shield > 0.f && !bHeals && MaxShield <= 0.f)
+		if (Use->bRefillsTactical)
+		{
+			Character->ClientNotice(TEXT("Your tactical is already ready"));
+		}
+		else if (Use->Shield > 0.f && !bHeals && MaxShield <= 0.f)
 		{
 			Character->ClientNotice(TEXT("Wear a vest to hold a shield"));
 		}
@@ -179,6 +190,15 @@ void UVectraSurvivalComponent::ServerUseHeld_Implementation()
 		const float Secs = FMath::Max(0.1f, Use->ShieldSeconds);
 		ShieldPool = FMath::Min(ShieldPool + Use->Shield, MaxShield);
 		ShieldRate = FMath::Max(ShieldRate, Use->Shield / Secs);
+	}
+
+	if (bWantsTactical)
+	{
+		Abilities->RefillTactical();
+	}
+	if (bWantsBoost && Use->SpeedSeconds > 0.f)
+	{
+		Character->ApplySpeedBoost(Use->SpeedBoost, Use->SpeedSeconds);
 	}
 
 	Character->ClientNotice(FString::Printf(TEXT("Used %s"), *VectraItems::GetDisplayName(Item).ToString()));
