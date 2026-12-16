@@ -468,7 +468,19 @@ void AShooterCharacter::ClientHitFeedback_Implementation(FVector_NetQuantize Loc
 		LastShieldBreakTime = Now;
 		Play(ShieldBreakSound);
 	}
-	Play((Flags & HitHead) ? (HeadshotSound.IsNull() ? HitMarkerSound : HeadshotSound) : HitMarkerSound);
+	const TSoftObjectPtr<USoundBase>& HitSound = (Flags & HitHead) && !HeadshotSound.IsNull() ? HeadshotSound : HitMarkerSound;
+	if ((Flags & HitKilled) && !KillSound.IsNull())
+	{
+		Play(KillSound);
+	}
+	else if ((Flags & HitDowned) && !DownedSound.IsNull())
+	{
+		Play(DownedSound);
+	}
+	else
+	{
+		Play(HitSound);
+	}
 }
 
 void AShooterCharacter::OnRep_CurrentHP()

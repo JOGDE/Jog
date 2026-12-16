@@ -774,6 +774,13 @@ public:
 	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
 	TSoftObjectPtr<USoundBase> ShieldBreakSound;
 
+	/** Played instead of the hit sound when the hit downs or kills */
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> DownedSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> KillSound;
+
 protected:
 
 	TArray<FVectraDamageNumber> DamageNumbers;
