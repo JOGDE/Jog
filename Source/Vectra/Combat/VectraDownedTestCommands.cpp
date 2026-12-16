@@ -8,6 +8,9 @@
 //       they die instead, unless Vectra.DownedTest is 1.
 //   Vectra.GiveSutureKit [player, default 0]
 //       Gives that player a Quantum Suture Kit.
+//   Vectra.AcceptTeamInvite [player, default 1]
+//       That player accepts the team invite they were sent (press T on them first), so revives can be
+//       tested from the host's window alone.
 //   Vectra.DownedStatus
 //       Prints every player's downed state, bleed-out, revive and finish progress.
 
@@ -19,6 +22,7 @@
 #include "Engine/DamageEvents.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#include "World/VectraWorldState.h"
 
 namespace VectraDownedTest
 {
@@ -93,5 +97,22 @@ namespace VectraDownedTest
 					(int32)Pawn->IsSelfReviving(), Pawn->GetFinishProgress() * 100.f,
 					Pawn->GetInventory() ? Pawn->GetInventory()->CountItem(AShooterCharacter::SutureKitItem) : 0);
 			}
+		}));
+
+	static FAutoConsoleCommandWithWorldAndArgs AcceptInviteCommand(
+		TEXT("Vectra.AcceptTeamInvite"),
+		TEXT("Server: that player accepts their pending team invite (default 1 = first client)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+		{
+			AShooterCharacter* Pawn = GetPlayerPawn(World, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 1);
+			AVectraWorldState* State = Pawn ? AVectraWorldState::Get(Pawn) : nullptr;
+			if (!State)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DownedTest] no player with that number"));
+				return;
+			}
+			FString Message;
+			const bool bOk = State->AcceptInvite(Pawn, Message);
+			UE_LOG(LogTemp, Display, TEXT("[DownedTest] accept invite: %s (%s)"), bOk ? TEXT("joined") : TEXT("failed"), *Message);
 		}));
 }
