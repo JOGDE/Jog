@@ -302,16 +302,16 @@ void UVectraResourceSubsystem::Regrow(EVectraNodeType Type, TCHAR Biome, FVector
 
 	// usually close to where it was (a farmed hill fills back up), sometimes anywhere in the biome;
 	// either way the biome keeps the same number of nodes
-	bool bSpawned = false;
+	bool bRegrown = false;
 	if (NearRadius > 0.f && FMath::FRand() < S.NodeRegrowNearbyChance)
 	{
-		bSpawned = SpawnNode(Type, Biome, true, OldLocation, NearRadius);
+		bRegrown = SpawnNode(Type, Biome, true, OldLocation, NearRadius);
 	}
-	if (!bSpawned)
+	if (!bRegrown)
 	{
-		bSpawned = SpawnNode(Type, Biome, true);
+		bRegrown = SpawnNode(Type, Biome, true);
 	}
-	if (!bSpawned)
+	if (!bRegrown)
 	{
 		ScheduleRespawn(Type, Biome, OldLocation, S.RetrySeconds);
 	}
