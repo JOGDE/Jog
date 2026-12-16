@@ -11,6 +11,7 @@
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "Inventory/VectraLootContainer.h"
+#include "World/VectraRespawnRules.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraItemTypes.h"
 #include "ShooterCharacter.h"
@@ -227,7 +228,7 @@ void AVectraVault::OnCrateDestroyed(AActor* DestroyedActor)
 	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Index]()
 	{
 		SpawnCrate(Index);
-	}), FMath::Max(CrateRespawnSeconds, 1.f), false);
+	}), UVectraRespawnSettings::Get().Jitter(FMath::Max(UVectraRespawnSettings::Get().VaultCrateMinutes, 0.f) * 60.f), false);
 }
 
 FName AVectraVault::GetChipItem() const

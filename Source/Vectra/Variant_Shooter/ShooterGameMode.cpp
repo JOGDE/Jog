@@ -10,6 +10,8 @@
 #include "NavigationSystem.h"
 #include "TimerManager.h"
 #include "Inventory/VectraLootContainer.h"
+#include "World/VectraRespawnRules.h"
+#include "Vectra.h"
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceSubsystem.h"
 #include "EngineUtils.h"
@@ -219,15 +221,9 @@ static float ContainerHalfHeight(EVectraContainerType Type)
 	}
 }
 
-float AShooterGameMode::GetRespawnDelay(EVectraContainerType Type) const
+float AShooterGameMode::GetRespawnDelay(EVectraContainerType Type, bool bAtOutpost) const
 {
-	switch (Type)
-	{
-	case EVectraContainerType::IndustrialCrate: return LootRespawnDelay * 1.5f;
-	case EVectraContainerType::MilitaryCrate: return LootRespawnDelay * 2.f;
-	case EVectraContainerType::EliteCrate:    return LootRespawnDelay * 4.f;
-	default:                                  return LootRespawnDelay;
-	}
+	return UVectraRespawnSettings::Get().GetContainerSeconds(Type, bAtOutpost);
 }
 
 AVectraLootContainer* AShooterGameMode::SpawnCrateAt(EVectraContainerType Type, const FVector& GroundPoint)
@@ -242,6 +238,7 @@ AVectraLootContainer* AShooterGameMode::SpawnCrateAt(EVectraContainerType Type, 
 	}
 
 	Crate->ContainerType = Type;
+	Crate->PartlyLootedDespawnSeconds = FMath::Max(UVectraRespawnSettings::Get().PartlyLootedDespawnMinutes, 0.f) * 60.f;
 	Crate->FinishSpawning(SpawnTransform);
 
 	if (!IsValid(Crate))
@@ -254,7 +251,7 @@ AVectraLootContainer* AShooterGameMode::SpawnCrateAt(EVectraContainerType Type, 
 	return Crate;
 }
 
-bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home)
+bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home, bool bRespawn)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -301,8 +298,18 @@ bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIM
 			continue;
 		}
 
+		// respawns never pop in next to or in view of a player, or inside a base
+		if (bRespawn && !VectraRespawn::IsSpotAllowed(World, Hit.ImpactPoint))
+		{
+			continue;
+		}
+
 		if (AVectraLootContainer* Crate = SpawnCrateAt(Type, Hit.ImpactPoint))
 		{
+			if (bRespawn)
+			{
+				UE_LOG(LogVectra, Log, TEXT("Respawn: %s crate back at %s, nearest player %.0f m"), Home ? TEXT("outpost") : TEXT("wild"), *Hit.ImpactPoint.ToCompactString(), VectraRespawn::NearestPlayerMeters(World, Hit.ImpactPoint));
+			}
 			CrateHomes.Add(Crate, Home);
 			return true;
 		}
@@ -311,7 +318,7 @@ bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIM
 	return false;
 }
 
-bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type)
+bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type, bool bRespawn)
 {
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
@@ -358,6 +365,11 @@ bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type)
 			continue;
 		}
 
+		if (bRespawn && !VectraRespawn::IsSpotAllowed(World, Ground.ImpactPoint))
+		{
+			continue;
+		}
+
 		const float HalfHeight = ContainerHalfHeight(Type);
 		const FTransform SpawnTransform(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Ground.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 1.f));
 
@@ -368,6 +380,7 @@ bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type)
 		}
 
 		Crate->ContainerType = Type;
+		Crate->PartlyLootedDespawnSeconds = FMath::Max(UVectraRespawnSettings::Get().PartlyLootedDespawnMinutes, 0.f) * 60.f;
 		Crate->FinishSpawning(SpawnTransform);
 
 		if (!IsValid(Crate))
@@ -377,6 +390,10 @@ bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type)
 
 		Crate->OnDestroyed.AddDynamic(this, &AShooterGameMode::OnLootCrateDestroyed);
 		SpawnedCrates.Add(Crate);
+		if (bRespawn)
+		{
+			UE_LOG(LogVectra, Log, TEXT("Respawn: wild crate back at %s, nearest player %.0f m"), *Ground.ImpactPoint.ToCompactString(), VectraRespawn::NearestPlayerMeters(World, Ground.ImpactPoint));
+		}
 		return true;
 	}
 
@@ -405,18 +422,33 @@ void AShooterGameMode::OnLootCrateDestroyed(AActor* DestroyedActor)
 		Home = CrateHomes.FindAndRemoveChecked(DestroyedActor);
 	}
 
+	// outpost crates use the outpost timer; wild ones (Home == null) the shorter wild timer
+	const bool bAtOutpost = bHadHome && Home.IsValid();
+	const float Delay = FMath::Max(GetRespawnDelay(Type, bAtOutpost), 0.1f);
+	UE_LOG(LogVectra, Log, TEXT("Respawn: %s crate gone at %s, a new one in %.0f s"), bAtOutpost ? TEXT("outpost") : TEXT("wild"), *DestroyedActor->GetActorLocation().ToCompactString(), Delay);
+
 	FTimerHandle RespawnHandle;
-	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateWeakLambda(this, [this, Type, bHadHome, Home]()
+	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateUObject(this, &AShooterGameMode::RespawnCrate, Type, bHadHome, Home),
+		Delay, false);
+}
+
+void AShooterGameMode::RespawnCrate(EVectraContainerType Type, bool bHadHome, TWeakObjectPtr<AVectraPOIMarker> Home)
+{
+	if (!GetWorld() || GetWorld()->bIsTearingDown)
 	{
-		if (bHadHome)
-		{
-			SpawnLootCrateNear(Type, Home.Get());
-		}
-		else
-		{
-			SpawnLootCrate(Type);
-		}
-	}), FMath::Max(GetRespawnDelay(Type), 0.1f), false);
+		return;
+	}
+
+	const bool bSpawned = bHadHome ? SpawnLootCrateNear(Type, Home.Get(), true) : SpawnLootCrate(Type, true);
+	if (!bSpawned)
+	{
+		UE_LOG(LogVectra, Log, TEXT("Respawn: no free spot for a crate (players near or watching), retrying"));
+		// every spot tried was next to or in view of a player (or the outpost is camped): try again later,
+		// so the map's crate count always comes back to what it started with
+		FTimerHandle RetryHandle;
+		GetWorldTimerManager().SetTimer(RetryHandle, FTimerDelegate::CreateUObject(this, &AShooterGameMode::RespawnCrate, Type, bHadHome, Home),
+			FMath::Max(UVectraRespawnSettings::Get().RetrySeconds, 5.f), false);
+	}
 }
 
 void AShooterGameMode::IncrementTeamScore(uint8 TeamByte)

@@ -273,6 +273,12 @@ void AVectraLootContainer::HandleInventoryChanged()
 		// short delay so whoever emptied it finishes their transfer first
 		SetLifeSpan(0.2f);
 	}
+	else if (bWasFilled && !bPartlyLootedArmed && PartlyLootedDespawnSeconds > 0.f && !Inventory->IsEmpty())
+	{
+		// someone took something and left the rest: the leftovers go after a while so a fresh crate can roll
+		bPartlyLootedArmed = true;
+		SetLifeSpan(PartlyLootedDespawnSeconds);
+	}
 }
 
 FText AVectraLootContainer::GetContainerTitle() const

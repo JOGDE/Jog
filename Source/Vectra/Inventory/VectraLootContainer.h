@@ -86,6 +86,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Loot", meta=(Units="s"))
 	float DeathBagLifetime = 300.f;
 
+	/** Seconds after the first item is taken before a half-looted crate disappears (and so respawns fresh).
+	 *  0 = stays until emptied. Set by the game mode on map crates from VectraRespawnSettings */
+	float PartlyLootedDespawnSeconds = 0.f;
+
 	/** Name shown above the loot window for death bags */
 	UPROPERTY(Replicated)
 	FString OwnerName;
@@ -136,4 +140,7 @@ protected:
 	UStaticMesh* CylinderMesh;
 
 	bool bWasFilled = false;
+
+	/** The half-looted despawn timer is running */
+	bool bPartlyLootedArmed = false;
 };

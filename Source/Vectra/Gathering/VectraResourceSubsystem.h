@@ -24,17 +24,20 @@ public:
 	/** Spawn everything. Called once by the game mode */
 	void SpawnInitialNodes();
 
-	/** Seconds before a used-up node regrows somewhere else */
-	float RespawnDelay = 180.f;
-
 	/** Biome letter at a world location: s d j v, or w for water / off the map */
 	TCHAR GetBiomeAt(const FVector& Location) const;
 
 protected:
 
 	bool LoadBiomeGrid();
-	bool SpawnNode(EVectraNodeType Type, TCHAR Biome);
-	void ScheduleRespawn(EVectraNodeType Type, TCHAR Biome);
+	/** bRespawn: keep away from players and bases. NearRadius > 0: pick a spot within that distance of Near */
+	bool SpawnNode(EVectraNodeType Type, TCHAR Biome, bool bRespawn = false, const FVector& Near = FVector::ZeroVector, float NearRadius = 0.f);
+
+	/** Regrows a used-up node after the timer in VectraRespawnSettings (NodeRespawnMin/MaxMinutes) */
+	void ScheduleRespawn(EVectraNodeType Type, TCHAR Biome, const FVector& OldLocation, float Delay);
+
+	/** Timer callback: regrow nearby or anywhere in the biome; if players are in the way, try again later */
+	void Regrow(EVectraNodeType Type, TCHAR Biome, FVector OldLocation);
 
 	UFUNCTION()
 	void OnNodeDestroyed(AActor* DestroyedActor);

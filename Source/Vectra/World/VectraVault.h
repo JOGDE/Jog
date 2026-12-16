@@ -42,9 +42,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vault", meta=(Units="s"))
 	float OpenSeconds = 120.f;
 
-	/** How long an emptied crate inside takes to come back */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vault", meta=(Units="s"))
-	float CrateRespawnSeconds = 900.f;
+	// how long an emptied crate inside takes to come back: VaultCrateMinutes in [/Script/Vectra.VectraRespawnSettings]
 
 	/** Optional real model (Astra): replaces the grey-box walls when set */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Vault|Art")
