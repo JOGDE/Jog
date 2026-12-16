@@ -324,8 +324,15 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	// the gun's trick (burn, arc, pierce, HUD scramble, harpoon pull)
 	if (const AShooterProjectile* Bullet = Cast<AShooterProjectile>(DamageCauser))
 	{
-		FVector ShotDirection = Bullet->GetVelocity();
-		if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
+		// the line from the shooter through us (for the Rail-Spike pierce). The point event's ShotDirection
+		// is the flipped surface normal of the capsule, which points down when the bolt hits high, and the
+		// bolt has already stopped, so neither carries the real flight direction
+		FVector ShotDirection = FVector::ZeroVector;
+		if (const APawn* ShooterPawn = EventInstigator ? EventInstigator->GetPawn() : nullptr)
+		{
+			ShotDirection = GetActorLocation() - ShooterPawn->GetActorLocation();
+		}
+		if (ShotDirection.IsNearlyZero() && DamageEvent.IsOfType(FPointDamageEvent::ClassID))
 		{
 			ShotDirection = static_cast<const FPointDamageEvent&>(DamageEvent).ShotDirection;
 		}
