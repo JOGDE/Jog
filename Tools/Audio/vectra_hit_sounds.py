@@ -1,7 +1,10 @@
 """
-Hit feedback sounds (what the shooter hears): hit, headshot, shield break, downed, kill.
-Soft and rounded on purpose (no sharp clicks): real CC0 recordings from Freesound (see
-Tools/Audio/freesound_sources.json), low-passed, with a slow 4 ms attack. Three options each.
+Hit feedback sounds (what the shooter hears): hit, headshot, shield break, downed (knock), kill.
+Round 2 (2026-12-16): Jonah rejected the first set and banned bell, chime, glass and ding sounds.
+These follow the feel of his Apex + Rust reference clips: a dry fleshy thwack for hits, a crunch
+for headshots, an electric burst for shield breaks, a sub-bass punch with a falling sweep for a
+knock, and a heavy boom for a kill. All built from real CC0 recordings on Freesound (see
+Tools/Audio/freesound_sources.json); nothing is taken from either game. Three options each.
 
     python Tools/Audio/vectra_hit_sounds.py --preview DIR   # mp3s + options.json for the listening page
     python Tools/Audio/vectra_hit_sounds.py                 # writes the picked options (PICKS) as WAVs
@@ -17,40 +20,69 @@ PICKS = {"Hit": "A", "Headshot": "A", "ShieldBreak": "A", "Downed": "A", "Kill":
 OUT = os.path.join(R.ROOT, "Audio", "Placeholder", "Hit")
 
 
-def soften(x, fc=4500, attack=0.004, length=None):
-    x = lp(hp(x, 180), fc, 2)
+def shape(x, lo=60, hi=7000, attack=0.0015, length=None):
+    """Band-limit, trim to length with a soft fade, and round the first few ms."""
+    x = lp(hp(x, lo), hi, 2)
     if length:
         x = x[: int(length * SR)]
-        f = min(len(x), int(0.06 * SR)); x[-f:] *= np.linspace(1, 0, f) ** 2
+    f = min(len(x), int(min(0.06, 0.4 * len(x) / SR) * SR)); x[-f:] *= np.linspace(1, 0, f) ** 2
     a = min(len(x), int(attack * SR)); x[:a] *= np.linspace(0, 1, a)
     return x
 
 
+def sweep(x, r0, r1):
+    """Play x with the speed gliding from r0 to r1 (a falling pitch when r1 < r0)."""
+    n = len(x); rates = np.linspace(r0, r1, n); pos = np.cumsum(rates)
+    pos = pos[pos < n - 1]
+    return np.interp(pos, np.arange(n), x)
+
+
+# building blocks (source id, onset seconds)
+def thwack():  return shape(cut("629977", 0.08, 0.3), 90, 6000, length=0.16)        # clothed body hit
+def rucksack(): return shape(cut("868718", 0.02, 0.11), 70, 6500, length=0.11)      # rucksack thud
+def glove():   return shape(cut("637251", 1.70, 0.3), 80, 5500, length=0.18)        # boxing glove on shoulder
+def punch():   return shape(cut("266823", 0.35, 0.4), 60, 6000, length=0.25)        # punch
+def soft_imp(): return shape(cut("841274", 0.01, 0.3), 60, 6000, length=0.22)       # soft impact
+def tick():    return shape(hp(cut("512471", 0.01, 0.05), 2500), 2500, 9000, attack=0.0008, length=0.03)  # tiny zap tick
+def crunch_v(): return shape(cut("680329", 0.02, 0.3), 200, 7500, length=0.22)      # velcro bone crunch
+def crunch_c(): return shape(cut("392883", 0.01, 0.35), 200, 7500, length=0.25)     # hard candy crunch
+def crunch_e(): return shape(cut("355052", 0.14, 0.3), 200, 7500, length=0.2)       # eggshell crunch
+def zap():     return shape(cut("136542", 0.0, 0.25), 150, 8000, length=0.22)       # electric zap
+def stun():    return shape(cut("264779", 0.12, 0.3), 150, 8000, length=0.25)       # stun gun crackle
+def lowthud(): return shape(cut("879272", 0.0, 0.5), 30, 3000, length=0.45)         # low dull thump
+def moog():    return shape(cut("475005", 0.02, 0.9), 30, 4000, length=0.7)         # bass drop impact
+def subdrop(): return shape(cut("428073", 0.13, 1.0), 25, 2500, length=0.8)         # smooth sub drop
+def rumble():  return shape(cut("856174", 0.42, 1.4), 25, 2000, length=1.1)         # deep sub boom
+def pillow():  return shape(cut("482267", 1.78, 0.5), 50, 4000, length=0.4)         # heavy pillow impact
+def whoosh():  return shape(cut("568834", 0.44, 0.6), 150, 6000, attack=0.02, length=0.5)
+def mitt():    return shape(cut("545523", 0.43, 0.4), 60, 6000, length=0.25)        # boxing mitt whack
+
+
 OPTIONS = {
     "Hit": [
-        ("Can tap", "A fingertip tapping a metal spray can: a small hollow 'tok'.", lambda: soften(cut("739934", 0.71, 0.25), 5000, length=0.2)),
-        ("Ceramic tap", "A finger tapping a big ceramic plate: rounder and warmer.", lambda: soften(cut("634154", 5.0, 0.3), 4500, length=0.22)),
-        ("Wood tock", "A wooden desk knock, pitched up: a dull, woody 'tock'.", lambda: soften(pitch(cut("485238", 0.05, 0.4), 1.8), 4000, length=0.18)),
+        ("Thwack + tick", "A dry clothed-body thwack with a tiny electric tick on top, like Apex's hit marker crossed with Rust's.", lambda: layer(0.2, (thwack(), 0, 1.0), (tick(), 0.002, 0.25))),
+        ("Rucksack thud", "A short, dull thud from a stuffed rucksack: closest to Rust's fleshy hit.", lambda: layer(0.15, (rucksack(), 0, 1.0), (tick(), 0.0, 0.12))),
+        ("Glove pop", "A boxing glove on a shoulder, pitched up a little: rounder and punchier.", lambda: layer(0.2, (pitch(glove(), 1.25), 0, 1.0), (tick(), 0.002, 0.2))),
     ],
     "Headshot": [
-        ("Soft ding", "A crystal wine glass struck with a rubber mallet, cut short: a clear but soft 'ding'.", lambda: soften(cut("252208", 2.08, 0.5), 6000, length=0.4)),
-        ("Bowl tap", "A ceramic bowl tap: a gentle ringing 'tink'.", lambda: soften(cut("848463", 6.26, 0.5), 5500, length=0.4)),
-        ("Tok + ding", "The can tap with a quiet glass ding on top: you hear both the hit and the headshot.", lambda: layer(0.45, (soften(cut("739934", 0.71, 0.25), 5000, length=0.2), 0, 1.0), (soften(cut("252208", 2.08, 0.5), 6000, length=0.45), 0.01, 0.6))),
+        ("Thwack + crunch", "The body thwack with a short bone crunch on top: you hear the hit and the head.", lambda: layer(0.3, (thwack(), 0, 0.9), (crunch_v(), 0.004, 0.75), (tick(), 0, 0.3))),
+        ("Hard crunch", "A hard candy crunch over a low thud: crisper and heavier.", lambda: layer(0.3, (crunch_c(), 0, 0.85), (pitch(rucksack(), 0.85), 0, 0.8))),
+        ("Crack + zap", "A crunchy crack with a quick electric snap, more Apex-like.", lambda: layer(0.3, (crunch_e(), 0, 0.8), (pitch(zap(), 1.2)[: int(0.12 * SR)], 0.003, 0.45), (thwack(), 0, 0.6))),
     ],
     "ShieldBreak": [
-        ("Glass burst", "A drinking glass breaking, softened: a muffled crunch-and-sparkle.", lambda: soften(cut("848312", 0.40, 0.8), 5000, length=0.7)),
-        ("Crunch", "Glass crushed under a boot: a lower, grittier crunch.", lambda: soften(cut("208696", 2.55, 0.7), 4500, length=0.6)),
-        ("Pop and shimmer", "A quick ceramic 'pop' then a soft glassy shimmer as the shield falls apart.", lambda: layer(0.8, (soften(cut("634154", 2.0, 0.3), 4000, length=0.2), 0, 0.9), (soften(cut("848312", 0.40, 0.8), 6000, length=0.7), 0.04, 0.6))),
+        ("Electric burst", "A stun-gun crackle bursting over a punch: the shield shorting out.", lambda: layer(0.4, (stun(), 0, 0.8), (punch(), 0, 0.7))),
+        ("Zap crunch", "An electric zap with a crunch through it: more texture, still no glass.", lambda: layer(0.4, (zap(), 0, 0.75), (crunch_c(), 0.01, 0.55), (lowthud()[: int(0.25 * SR)], 0, 0.6))),
+        ("Falling zap", "A zap that drops in pitch as the shield dies, over a soft impact.", lambda: layer(0.45, (sweep(zap(), 1.3, 0.7), 0, 0.8), (soft_imp(), 0, 0.8))),
     ],
     "Downed": [
-        ("Pillow thump", "A heavy pillow hit: a deep, soft 'thump'.", lambda: soften(cut("388035", 0.29, 0.5), 3000, length=0.45)),
-        ("Double knock", "Two low wooden knocks, like knocking on a door: clear but soft.", lambda: layer(0.45, (soften(pitch(cut("485238", 0.05, 0.4), 1.3), 3500, length=0.2), 0, 1.0), (soften(pitch(cut("485238", 0.05, 0.4), 1.15), 3500, length=0.25), 0.13, 0.9))),
-        ("Thud + tap", "A blanket thump with a low ceramic tap on top.", lambda: layer(0.5, (soften(cut("575308", 37.48, 0.5), 2500, length=0.45), 0, 1.0), (soften(pitch(cut("634154", 5.0, 0.3), 0.8), 3500, length=0.25), 0, 0.7))),
+        ("Sub punch + sweep", "A heavy punch with a sub-bass drop and a falling whoosh: Apex's knock feel, minus the chime.", lambda: layer(0.8, (punch(), 0, 0.9), (subdrop(), 0, 0.8), (sweep(whoosh(), 1.1, 0.6), 0.02, 0.35))),
+        ("Pillow slam", "A big pillow slam with a low thump under it: deep and soft, Rust-like.", lambda: layer(0.6, (pillow(), 0, 1.0), (lowthud(), 0, 0.8))),
+        ("Double hit", "Two quick heavy body hits, the second lower, with a bass drop.", lambda: layer(0.7, (mitt(), 0, 0.9), (pitch(mitt(), 0.8), 0.1, 0.8), (moog(), 0.1, 0.6))),
     ],
     "Kill": [
-        ("Glass ring", "The wine glass ringing out longer: a soft, satisfying chime.", lambda: soften(cut("252208", 2.08, 1.2), 6000, length=1.0)),
-        ("Small bell", "A small funicular bell, muffled: a warm 'ding'.", lambda: soften(cut("434152", 4.47, 1.0), 4000, length=0.8)),
-        ("Bell + tock", "A ceramic diner bell with a wooden tock under it.", lambda: layer(0.7, (soften(cut("189784", 0.39, 0.5), 4500, length=0.4), 0, 0.9), (soften(pitch(cut("485238", 0.05, 0.4), 1.6), 4000, length=0.18), 0, 0.7))),
+        ("Deep boom", "A heavy punch into a deep sub boom with a falling electric fizzle: big and final.", lambda: layer(1.2, (punch(), 0, 0.9), (rumble(), 0, 0.9), (sweep(stun(), 1.0, 0.55), 0.03, 0.3))),
+        ("Bass drop", "A synth bass-drop impact with a thwack on top: punchy and short.", lambda: layer(0.9, (thwack(), 0, 0.9), (moog(), 0, 0.9))),
+        ("Crunch + boom", "A bone crunch, a low thud and a slow falling whoosh: grittier.", lambda: layer(1.0, (crunch_v(), 0, 0.7), (lowthud(), 0, 0.9), (subdrop(), 0.02, 0.6), (sweep(whoosh(), 1.0, 0.5), 0.03, 0.3))),
     ],
 }
 
@@ -70,7 +102,8 @@ def preview(folder):
         for i, (title, desc, fn) in enumerate(opts):
             base = "%s_%s" % (name, "ABC"[i]); wav = os.path.join(folder, "audio", base + ".wav")
             x = norm(fn(), 0.8)
-            demo = layer(0, (x, 0, 1.0), (x, 0.7, 1.0), (x, 1.4, 1.0))   # played three times
+            gap = max(0.7, len(x) / SR + 0.3)
+            demo = layer(0, (x, 0, 1.0), (x, gap, 1.0), (x, 2 * gap, 1.0))   # played three times
             R.B.write_wav(wav, demo, SR)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-codec:a", "libmp3lame", "-q:a", "4", os.path.join(folder, "audio", base + ".mp3")], check=True)
             os.remove(wav)
