@@ -470,3 +470,15 @@ void AShooterGameMode::IncrementTeamScore(uint8 TeamByte)
 		ShooterUI->BP_UpdateScore(TeamByte, Score);
 	}
 }
+
+bool AShooterGameMode::IsWildCrate(const AActor* Crate) const
+{
+	// wild crates on the big map are kept in CrateHomes with no home; on the old test level they have no entry
+	AVectraLootContainer* Container = const_cast<AVectraLootContainer*>(Cast<AVectraLootContainer>(Crate));
+	if (!Container || !SpawnedCrates.Contains(TWeakObjectPtr<AVectraLootContainer>(Container)))
+	{
+		return false;
+	}
+	const TWeakObjectPtr<AVectraPOIMarker>* Home = CrateHomes.Find(TWeakObjectPtr<AActor>(Container));
+	return !Home || !Home->IsValid();
+}
