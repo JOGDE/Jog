@@ -16,6 +16,7 @@ class UPawnNoiseEmitterComponent;
 class UInputMappingContext;
 class UVectraBuildComponent;
 class UVectraGatherComponent;
+class UVectraHeldItemComponent;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
 class UVectraCosmeticsComponent;
@@ -54,6 +55,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** Rock / hatchet / pickaxe swinging */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraGatherComponent* GatherComponent;
+
+	/** Draws the item in your hands (rock, tools, meds, grenades, kits...) on the hand socket, for you and everyone else */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraHeldItemComponent* HeldItemComponent;
 
 	/** Crafting queue */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -496,6 +501,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoStartFiring();
 
+	/** A click used the item in hand (meds, charge, throw): play its use motion here and for everyone else */
+	void PlayHeldUseMotion();
+
+	UFUNCTION(Server, Unreliable)
+	void ServerHeldUseMotion();
+
 	/** Handles stop firing input */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoStopFiring();
@@ -567,6 +578,11 @@ public:
 	UVectraBuildComponent* GetBuildComponent() const { return BuildComponent; }
 
 	UVectraGatherComponent* GetGatherComponent() const { return GatherComponent; }
+
+	UVectraHeldItemComponent* GetHeldItemComponent() const { return HeldItemComponent; }
+
+	/** The gun in hand, or nullptr */
+	AShooterWeapon* GetCurrentWeapon() const { return CurrentWeapon; }
 
 	UVectraCraftingComponent* GetCraftingComponent() const { return CraftingComponent; }
 

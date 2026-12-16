@@ -7,15 +7,12 @@
 #include "VectraGatherComponent.generated.h"
 
 class AShooterCharacter;
-class USceneComponent;
-class UStaticMeshComponent;
-class UMaterialInstanceDynamic;
 struct FVectraToolStats;
 
 /**
  *  Lives on the player character. Hold left mouse with a gathering tool in hand to keep swinging.
  *  The client plays the swing right away; the server does its own trace and hands out the resources.
- *  Also draws a simple first-person tool model for the local player.
+ *  The tool model itself sits in the hand (UVectraHeldItemComponent); this only triggers its swing motion.
  */
 UCLASS(ClassGroup=(Vectra))
 class VECTRA_API UVectraGatherComponent : public UActorComponent
@@ -40,33 +37,10 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerSwing();
 
-	void EnsureViewModel();
-	void UpdateViewModel(const FVectraToolStats* Tool, float DeltaTime);
-
 	AShooterCharacter* GetCharacter() const;
 
 	bool bHolding = false;
 	double NextLocalSwing = 0.0;
 	double LastServerSwing = -100.0;
 
-	/** 0..1 while a swing plays */
-	float SwingAlpha = -1.f;
-	float SwingDuration = 0.35f;
-
-	int32 ShownShape = -1;
-
-	UPROPERTY(Transient)
-	TObjectPtr<USceneComponent> ToolPivot;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ToolHandle;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> ToolHead;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> HandleMaterial;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> HeadMaterial;
 };

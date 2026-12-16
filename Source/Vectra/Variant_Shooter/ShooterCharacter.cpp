@@ -36,6 +36,7 @@
 #include "Inventory/VectraWorldItem.h"
 #include "Building/VectraBuildComponent.h"
 #include "Gathering/VectraGatherComponent.h"
+#include "Inventory/VectraHeldItemComponent.h"
 #include "Crafting/VectraCraftingComponent.h"
 #include "Survival/VectraSurvivalComponent.h"
 #include "Crafting/VectraFurnace.h"
@@ -78,6 +79,7 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 
 	BuildComponent = CreateDefaultSubobject<UVectraBuildComponent>(TEXT("BuildComponent"));
 	GatherComponent = CreateDefaultSubobject<UVectraGatherComponent>(TEXT("GatherComponent"));
+	HeldItemComponent = CreateDefaultSubobject<UVectraHeldItemComponent>(TEXT("HeldItemComponent"));
 	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
 	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
 	AbilityComponent = CreateDefaultSubobject<UVectraAbilityComponent>(TEXT("AbilityComponent"));
@@ -508,18 +510,21 @@ void AShooterCharacter::DoStartFiring()
 	// bandages, syringes, food and water
 	if (SurvivalComponent && SurvivalComponent->HandlePrimary())
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
 	// breach and shaped charges: stick it where we're looking
 	if (AVectraCharge::HandlePrimary(this))
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
 	// thrown explosives and the rocket launcher
 	if (VectraRaid::HandlePrimary(this))
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
@@ -541,6 +546,24 @@ void AShooterCharacter::DoStartFiring()
 	if (!HasAuthority())
 	{
 		ServerStartFiring();
+	}
+}
+
+void AShooterCharacter::PlayHeldUseMotion()
+{
+	// what this player sees right away; everyone else sees theirs from the server
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->PlayUseMotion(0.4f);
+	}
+	ServerHeldUseMotion();
+}
+
+void AShooterCharacter::ServerHeldUseMotion_Implementation()
+{
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->MulticastUseMotion(0.4f);
 	}
 }
 
@@ -1620,6 +1643,12 @@ void AShooterCharacter::RefreshEquippedWeapon()
 	else if (CurrentWeapon && !VectraItems::FindItemForWeaponClass(CurrentWeapon->GetClass()).IsNone())
 	{
 		HolsterWeapon();
+	}
+
+	// anything that isn't a gun goes in the hand as a model (guns draw their own)
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->SetHeldItem(WantedClass ? NAME_None : WantedItem);
 	}
 
 	// a holstered gun whose item left the inventory goes away now

@@ -28,6 +28,8 @@ Two AI assistants (Claude and Astra) and Jonah work on this repo. To avoid stepp
 | `Variant_Shooter/Weapons/` | `AShooterWeapon` (patterned recoil, inventory ammo, reload), projectiles |
 | `Inventory/` | Items, `UVectraInventoryComponent` (36 slots, hotbar = 0-5), loot containers (crates, barrels, locked cargo crates), tiered loot tables (`VectraLootTables`), interact interface. Roster: `Docs/ITEMS.md` |
 | `Building/` | Rust-style building: pieces, snapping, stability, tool cupboard privilege, build/hammer component |
+| `Inventory/VectraHeldItem*` | Every non-gun item in the hands: grip data per item (`VectraHeldItemTypes`), placeholder models on `HandGrip_R` for the arms and the body (replicated), pistol/rifle arm poses while held, use motions, `ArtOverrides` slot per item for real meshes |
+| `Animation/` | `UVectraAnimInstance`: C++ parent for the anim Blueprints (speed, direction, eased sprint blend, lean, bob, sway, landing, grip style, left-hand IK target, use alpha). Read-only on movement |
 | `Gathering/` | Tools, resource nodes (trees, ores, hemp) spawned per biome from `WorldGen/Vectra_BiomeGrid.txt` |
 | `Crafting/` | Recipes, crafting queue, blueprints (monthly save), workbench, furnace, deployable interface, prop kit (code-built models) |
 | `UI/` | Slate HUD (`SVectraGameHUD`): hotbar, inventory, loot, crafting, prompts, Esc menu. Main menu (`SVectraMainMenu`) |
