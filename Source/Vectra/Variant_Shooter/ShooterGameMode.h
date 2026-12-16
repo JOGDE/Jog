@@ -147,4 +147,16 @@ public:
 
 	/** Increases the score for the given team */
 	void IncrementTeamScore(uint8 TeamByte);
+
+	/** True for a crate this mode spawned out in the wild (not at an outpost). Used by the respawn test command */
+	bool IsWildCrate(const AActor* Crate) const
+	{
+		// wild crates on the big map are kept in CrateHomes with no home; on the old test level they have no entry
+		if (!SpawnedCrates.Contains(TWeakObjectPtr<AVectraLootContainer>(const_cast<AVectraLootContainer*>(Cast<AVectraLootContainer>(Crate)))))
+		{
+			return false;
+		}
+		const TWeakObjectPtr<AVectraPOIMarker>* Home = CrateHomes.Find(TWeakObjectPtr<AActor>(const_cast<AActor*>(Crate)));
+		return !Home || !Home->IsValid();
+	}
 };

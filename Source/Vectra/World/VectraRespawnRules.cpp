@@ -110,3 +110,21 @@ bool VectraRespawn::IsSpotAllowed(const UWorld* World, const FVector& Point, con
 
 	return true;
 }
+
+float VectraRespawn::NearestPlayerMeters(const UWorld* World, const FVector& Point)
+{
+	float Best = TNumericLimits<float>::Max();
+	if (!World)
+	{
+		return Best;
+	}
+	for (TActorIterator<APawn> It(const_cast<UWorld*>(World)); It; ++It)
+	{
+		const AController* Controller = It->GetController();
+		if (Controller && Controller->IsPlayerController())
+		{
+			Best = FMath::Min(Best, FVector::Dist(It->GetActorLocation(), Point) / 100.f);
+		}
+	}
+	return Best;
+}

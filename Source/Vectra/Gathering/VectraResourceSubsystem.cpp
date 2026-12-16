@@ -252,6 +252,10 @@ bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome, bool
 		Node->InitNode(Type);
 		Node->FinishSpawning(Xf);
 		Node->OnDestroyed.AddDynamic(this, &UVectraResourceSubsystem::OnNodeDestroyed);
+		if (bRespawn)
+		{
+			UE_LOG(LogVectraResources, Log, TEXT("Respawn: node regrew at %s, nearest player %.0f m"), *Loc.ToCompactString(), VectraRespawn::NearestPlayerMeters(World, Loc));
+		}
 
 		NodeInfo.Add(Node, TPair<EVectraNodeType, TCHAR>(Type, Biome));
 		Occupied.Add(Key);
@@ -273,7 +277,9 @@ void UVectraResourceSubsystem::OnNodeDestroyed(AActor* DestroyedActor)
 	const FVector L = DestroyedActor->GetActorLocation();
 	Occupied.Remove(FIntPoint(FMath::FloorToInt(L.X / SpacingCell), FMath::FloorToInt(L.Y / SpacingCell)));
 
-	ScheduleRespawn(Info.Key, Info.Value, L, UVectraRespawnSettings::Get().GetNodeSeconds());
+	const float Delay = UVectraRespawnSettings::Get().GetNodeSeconds();
+	UE_LOG(LogVectraResources, Log, TEXT("Respawn: node used up at %s, regrows in %.0f s"), *L.ToCompactString(), Delay);
+	ScheduleRespawn(Info.Key, Info.Value, L, Delay);
 }
 
 void UVectraResourceSubsystem::ScheduleRespawn(EVectraNodeType Type, TCHAR Biome, const FVector& OldLocation, float Delay)

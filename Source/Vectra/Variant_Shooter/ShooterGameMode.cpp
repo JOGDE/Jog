@@ -11,6 +11,7 @@
 #include "TimerManager.h"
 #include "Inventory/VectraLootContainer.h"
 #include "World/VectraRespawnRules.h"
+#include "Vectra.h"
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceSubsystem.h"
 #include "EngineUtils.h"
@@ -305,6 +306,10 @@ bool AShooterGameMode::SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIM
 
 		if (AVectraLootContainer* Crate = SpawnCrateAt(Type, Hit.ImpactPoint))
 		{
+			if (bRespawn)
+			{
+				UE_LOG(LogVectra, Log, TEXT("Respawn: %s crate back at %s, nearest player %.0f m"), Home ? TEXT("outpost") : TEXT("wild"), *Hit.ImpactPoint.ToCompactString(), VectraRespawn::NearestPlayerMeters(World, Hit.ImpactPoint));
+			}
 			CrateHomes.Add(Crate, Home);
 			return true;
 		}
@@ -385,6 +390,10 @@ bool AShooterGameMode::SpawnLootCrate(EVectraContainerType Type, bool bRespawn)
 
 		Crate->OnDestroyed.AddDynamic(this, &AShooterGameMode::OnLootCrateDestroyed);
 		SpawnedCrates.Add(Crate);
+		if (bRespawn)
+		{
+			UE_LOG(LogVectra, Log, TEXT("Respawn: wild crate back at %s, nearest player %.0f m"), *Ground.ImpactPoint.ToCompactString(), VectraRespawn::NearestPlayerMeters(World, Ground.ImpactPoint));
+		}
 		return true;
 	}
 
@@ -415,10 +424,12 @@ void AShooterGameMode::OnLootCrateDestroyed(AActor* DestroyedActor)
 
 	// outpost crates use the outpost timer; wild ones (Home == null) the shorter wild timer
 	const bool bAtOutpost = bHadHome && Home.IsValid();
+	const float Delay = FMath::Max(GetRespawnDelay(Type, bAtOutpost), 0.1f);
+	UE_LOG(LogVectra, Log, TEXT("Respawn: %s crate gone at %s, a new one in %.0f s"), bAtOutpost ? TEXT("outpost") : TEXT("wild"), *DestroyedActor->GetActorLocation().ToCompactString(), Delay);
 
 	FTimerHandle RespawnHandle;
 	GetWorldTimerManager().SetTimer(RespawnHandle, FTimerDelegate::CreateUObject(this, &AShooterGameMode::RespawnCrate, Type, bHadHome, Home),
-		FMath::Max(GetRespawnDelay(Type, bAtOutpost), 0.1f), false);
+		Delay, false);
 }
 
 void AShooterGameMode::RespawnCrate(EVectraContainerType Type, bool bHadHome, TWeakObjectPtr<AVectraPOIMarker> Home)
@@ -431,6 +442,7 @@ void AShooterGameMode::RespawnCrate(EVectraContainerType Type, bool bHadHome, TW
 	const bool bSpawned = bHadHome ? SpawnLootCrateNear(Type, Home.Get(), true) : SpawnLootCrate(Type, true);
 	if (!bSpawned)
 	{
+		UE_LOG(LogVectra, Log, TEXT("Respawn: no free spot for a crate (players near or watching), retrying"));
 		// every spot tried was next to or in view of a player (or the outpost is camped): try again later,
 		// so the map's crate count always comes back to what it started with
 		FTimerHandle RetryHandle;

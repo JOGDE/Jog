@@ -88,4 +88,7 @@ namespace VectraRespawn
 {
 	/** True when a respawn may appear at this ground point: no player close or watching, not inside a base */
 	VECTRA_API bool IsSpotAllowed(const UWorld* World, const FVector& Point, const AActor* Ignore = nullptr);
+
+	/** Metres from this point to the nearest player (for the respawn log). A huge number when nobody is on */
+	VECTRA_API float NearestPlayerMeters(const UWorld* World, const FVector& Point);
 }
