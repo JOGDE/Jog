@@ -53,14 +53,22 @@ class Gen:
 
 
 def _spectrum_filter(x, sr, fn):
-    """zero-phase filter: multiply the spectrum by fn(freqs)"""
+    """causal (minimum-phase) filter with magnitude response fn(freqs). Minimum phase keeps transients sharp:
+    a zero-phase filter would smear every click and gunshot backwards in time (pre-ringing)"""
     if len(x) == 0:
         return x
     n = 1 << int(math.ceil(math.log2(len(x) * 2)))
-    X = np.fft.rfft(x, n)
     f = np.fft.rfftfreq(n, 1.0 / sr)
-    y = np.fft.irfft(X * fn(f), n)[: len(x)]
-    return y
+    mag = np.maximum(np.asarray(fn(f), dtype=float) * np.ones_like(f), 1e-7)
+    # real cepstrum of the magnitude, folded onto positive time = minimum-phase spectrum
+    c = np.fft.irfft(np.log(mag), n)
+    fold = np.zeros(n)
+    fold[0] = c[0]
+    fold[1 : n // 2] = 2 * c[1 : n // 2]
+    fold[n // 2] = c[n // 2]
+    H = np.exp(np.fft.rfft(fold, n))
+    X = np.fft.rfft(x, n)
+    return np.fft.irfft(X * H, n)[: len(x)]
 
 
 def lp(x, sr, fc, order=2):
