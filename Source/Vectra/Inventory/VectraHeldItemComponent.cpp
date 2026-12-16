@@ -251,6 +251,16 @@ void UVectraHeldItemComponent::ResolveAnimClasses(bool bTwoHanded, TSubclassOf<U
 {
 	OutFP = bTwoHanded ? TwoHandFirstPersonAnim : OneHandFirstPersonAnim;
 	OutTP = bTwoHanded ? TwoHandThirdPersonAnim : OneHandThirdPersonAnim;
+
+	// third person: the gun poses hold everything up at the face with both hands (Jonah's test, 2026-12-16).
+	// Until Astra's real holding anims are set above, the body keeps its normal anims, so the arms swing
+	// when you run and the item rides in the right fist with the left arm free. Only the launcher
+	// (a gun-like tube) borrows the rifle body pose
+	if (!OutTP && Grip.Style != EVectraGripStyle::Launcher)
+	{
+		OutTP = DefaultThirdPersonAnim;
+	}
+
 	if (OutFP && OutTP)
 	{
 		return;
