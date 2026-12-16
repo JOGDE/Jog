@@ -191,6 +191,47 @@ protected:
 
 	bool bInitializedWithOwner = false;
 
+	// ---------- Vectra: first-person gun motion (local player only) ----------
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** Visual kick of the gun model per shot, on top of the camera recoil */
+	FVector VisualKickLocation = FVector::ZeroVector;
+	FRotator VisualKickRotation = FRotator::ZeroRotator;
+
+	/** Draw (0..1 after the gun comes out) and put-away (0..1 while lowering before a swap) */
+	float DrawProgress = 1.f;
+	float PutAwayProgress = 0.f;
+	bool bPuttingAway = false;
+	double PutAwayStarted = 0.0;
+
+public:
+
+	/** Degrees of model kick per degree of camera recoil, and how fast it settles */
+	UPROPERTY(EditAnywhere, Category="Vectra|Feel")
+	float VisualKickPerRecoil = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Feel")
+	float VisualKickBack = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Feel")
+	float VisualKickRecoverSpeed = 14.f;
+
+	/** Seconds for the draw and put-away motions */
+	UPROPERTY(EditAnywhere, Category="Vectra|Feel")
+	float DrawTime = 0.22f;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Feel")
+	float PutAwayTime = 0.1f;
+
+	/** Local: start lowering the gun (a hotbar key was pressed) */
+	void BeginPutAway();
+
+	/** 0 when ready, up to 1 while drawn / put away: for anim Blueprints */
+	float GetLoweredAlpha() const;
+
+protected:
+
 protected:
 
 	/** Called when the weapon's owner is destroyed */

@@ -36,6 +36,9 @@
 #include "Inventory/VectraWorldItem.h"
 #include "Building/VectraBuildComponent.h"
 #include "Gathering/VectraGatherComponent.h"
+#include "Inventory/VectraHeldItemComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Crafting/VectraCraftingComponent.h"
 #include "Survival/VectraSurvivalComponent.h"
 #include "Crafting/VectraFurnace.h"
@@ -78,6 +81,7 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 
 	BuildComponent = CreateDefaultSubobject<UVectraBuildComponent>(TEXT("BuildComponent"));
 	GatherComponent = CreateDefaultSubobject<UVectraGatherComponent>(TEXT("GatherComponent"));
+	HeldItemComponent = CreateDefaultSubobject<UVectraHeldItemComponent>(TEXT("HeldItemComponent"));
 	CraftingComponent = CreateDefaultSubobject<UVectraCraftingComponent>(TEXT("CraftingComponent"));
 	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
 	AbilityComponent = CreateDefaultSubobject<UVectraAbilityComponent>(TEXT("AbilityComponent"));
@@ -318,7 +322,10 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	}
 
 	// armor, headshots and character passives
+	bLastHitWasHead = false;
 	Damage = ModifyIncomingDamage(Damage, DamageEvent, DamageCauser);
+	const float HPScaleForFeedback = MaxHP > 0.0f ? MaxHP / 100.0f : 1.0f;
+	const uint8 HeadFlag = bLastHitWasHead ? uint8(HitHead) : uint8(0);
 	LastDamageTime = GetWorld()->GetTimeSeconds();
 
 	// the gun's trick (burn, arc, pierce, HUD scramble, harpoon pull)
@@ -343,7 +350,9 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	if (bDowned)
 	{
 		DownedHealth -= Damage * 100.0f / MaxHP;
-		if (DownedHealth <= 0.0f)
+		const bool bFinished = DownedHealth <= 0.0f;
+		SendHitFeedback(EventInstigator, DamageCauser, 0.0f, Damage / HPScaleForFeedback, static_cast<uint8>(HeadFlag | (bFinished ? HitKilled : 0)));
+		if (bFinished)
 		{
 			UE_LOG(LogVectra, Log, TEXT("Downed: %s killed while down"), *GetName());
 			CurrentHP = 0.0f;
@@ -353,18 +362,30 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	}
 
 	// the shield on your chest piece soaks it up first; only the overflow reaches health
+	float ShieldTaken = 0.0f;
+	bool bShieldBroke = false;
 	if (WearInventory && MaxHP > 0.0f)
 	{
 		const float HPScale = MaxHP / 100.0f;
-		Damage = VectraShields::AbsorbDamage(WearInventory, Damage / HPScale) * HPScale;
+		const float ShieldBefore = VectraShields::GetShield(WearInventory);
+		const float Incoming = Damage / HPScale;
+		Damage = VectraShields::AbsorbDamage(WearInventory, Incoming) * HPScale;
+		ShieldTaken = FMath::Max(0.0f, Incoming - Damage / HPScale);
+		bShieldBroke = ShieldBefore > 0.0f && ShieldTaken > 0.0f && VectraShields::GetShield(WearInventory) <= 0.0f;
 		if (Damage <= 0.0f)
 		{
+			SendHitFeedback(EventInstigator, DamageCauser, ShieldTaken, 0.0f, static_cast<uint8>(HeadFlag | (bShieldBroke ? HitShieldBroke : 0)));
 			return 0.0f;
 		}
 	}
 
 	// Reduce HP
 	CurrentHP -= Damage;
+	{
+		const bool bOut = CurrentHP <= 0.0f;
+		SendHitFeedback(EventInstigator, DamageCauser, ShieldTaken, Damage / HPScaleForFeedback,
+			static_cast<uint8>(HeadFlag | (bShieldBroke ? HitShieldBroke : 0) | (bOut ? (ShouldGoDowned() ? HitDowned : HitKilled) : 0)));
+	}
 
 	// Have we depleted HP? Players on a team go down first, everyone else dies
 	if (CurrentHP <= 0.0f)
@@ -383,6 +404,83 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	OnDamaged.Broadcast(FMath::Max(0.0f, CurrentHP / MaxHP));
 
 	return Damage;
+}
+
+void AShooterCharacter::SendHitFeedback(AController* EventInstigator, AActor* DamageCauser, float ShieldDamage, float HealthDamage, uint8 Flags)
+{
+	AShooterCharacter* Shooter = EventInstigator ? Cast<AShooterCharacter>(EventInstigator->GetPawn()) : nullptr;
+	if (!Shooter || Shooter == this || !Shooter->IsPlayerControlled() || (ShieldDamage <= 0.0f && HealthDamage <= 0.0f))
+	{
+		return;
+	}
+
+	// a little above the hit point (or the chest), where the number starts
+	FVector Where = GetActorLocation() + FVector(0.0f, 0.0f, (Flags & HitHead) ? 70.0f : 30.0f);
+	if (DamageCauser && DamageCauser != Shooter)
+	{
+		const FVector CauserLoc = DamageCauser->GetActorLocation();
+		if (FVector::DistSquared(CauserLoc, GetActorLocation()) < FMath::Square(200.0f))
+		{
+			Where = CauserLoc;
+		}
+	}
+	Shooter->ClientHitFeedback(Where, ShieldDamage, HealthDamage, Flags);
+}
+
+void AShooterCharacter::ClientHitFeedback_Implementation(FVector_NetQuantize Location, float ShieldDamage, float HealthDamage, uint8 Flags)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	LastHitMarkerTime = Now;
+	LastHitMarkerFlags = Flags;
+
+	// one number per kind of damage; old ones fade out after a second
+	DamageNumbers.RemoveAll([Now](const FVectraDamageNumber& N) { return Now - N.Time > 1.0; });
+	const float Drift = FMath::FRandRange(-30.0f, 30.0f);
+	auto AddNumber = [&](float Amount, uint8 Kind, float ZUp)
+	{
+		if (Amount < 0.5f)
+		{
+			return;
+		}
+		FVectraDamageNumber& N = DamageNumbers.AddDefaulted_GetRef();
+		N.Location = FVector(Location) + FVector(0.0f, 0.0f, ZUp);
+		N.Amount = FMath::RoundToInt(Amount);
+		N.Kind = Kind;
+		N.Time = Now;
+		N.Drift = Drift;
+	};
+	AddNumber(ShieldDamage, 1, 18.0f);
+	AddNumber(HealthDamage, (Flags & HitHead) ? 2 : 0, 0.0f);
+
+	auto Play = [this](const TSoftObjectPtr<USoundBase>& Sound)
+	{
+		if (!Sound.IsNull())
+		{
+			if (USoundBase* Loaded = Sound.LoadSynchronous())
+			{
+				UGameplayStatics::PlaySound2D(this, Loaded);
+			}
+		}
+	};
+
+	if (Flags & HitShieldBroke)
+	{
+		LastShieldBreakTime = Now;
+		Play(ShieldBreakSound);
+	}
+	const TSoftObjectPtr<USoundBase>& HitSound = (Flags & HitHead) && !HeadshotSound.IsNull() ? HeadshotSound : HitMarkerSound;
+	if ((Flags & HitKilled) && !KillSound.IsNull())
+	{
+		Play(KillSound);
+	}
+	else if ((Flags & HitDowned) && !DownedSound.IsNull())
+	{
+		Play(DownedSound);
+	}
+	else
+	{
+		Play(HitSound);
+	}
 }
 
 void AShooterCharacter::OnRep_CurrentHP()
@@ -508,18 +606,21 @@ void AShooterCharacter::DoStartFiring()
 	// bandages, syringes, food and water
 	if (SurvivalComponent && SurvivalComponent->HandlePrimary())
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
 	// breach and shaped charges: stick it where we're looking
 	if (AVectraCharge::HandlePrimary(this))
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
 	// thrown explosives and the rocket launcher
 	if (VectraRaid::HandlePrimary(this))
 	{
+		PlayHeldUseMotion();
 		return;
 	}
 
@@ -541,6 +642,24 @@ void AShooterCharacter::DoStartFiring()
 	if (!HasAuthority())
 	{
 		ServerStartFiring();
+	}
+}
+
+void AShooterCharacter::PlayHeldUseMotion()
+{
+	// what this player sees right away; everyone else sees theirs from the server
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->PlayUseMotion(0.4f);
+	}
+	ServerHeldUseMotion();
+}
+
+void AShooterCharacter::ServerHeldUseMotion_Implementation()
+{
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->MulticastUseMotion(0.4f);
 	}
 }
 
@@ -1529,6 +1648,11 @@ void AShooterCharacter::DoSelectHotbar(int32 Slot)
 	if (CurrentWeapon)
 	{
 		CurrentWeapon->StopFiring();
+		CurrentWeapon->BeginPutAway();
+	}
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->BeginPutAway();
 	}
 
 	ServerSelectHotbarSlot(Slot);
@@ -1620,6 +1744,12 @@ void AShooterCharacter::RefreshEquippedWeapon()
 	else if (CurrentWeapon && !VectraItems::FindItemForWeaponClass(CurrentWeapon->GetClass()).IsNone())
 	{
 		HolsterWeapon();
+	}
+
+	// anything that isn't a gun goes in the hand as a model (guns draw their own)
+	if (HeldItemComponent)
+	{
+		HeldItemComponent->SetHeldItem(WantedClass ? NAME_None : WantedItem);
 	}
 
 	// a holstered gun whose item left the inventory goes away now
@@ -2739,6 +2869,8 @@ float AShooterCharacter::ModifyIncomingDamage(float Damage, FDamageEvent const& 
 			Region = Z > Half * 0.7f ? 0 : (Z < -Half * 0.2f ? 2 : 1);
 		}
 	}
+
+	bLastHitWasHead = bBullet && Region == 0;
 
 	// headshots hurt twice as much
 	if (bBullet && Region == 0)

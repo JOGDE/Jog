@@ -203,6 +203,11 @@ void AShooterWeapon::ActivateWeapon()
 	// unhide this weapon
 	SetActorHiddenInGame(false);
 
+	// the gun comes up from below instead of popping in
+	DrawProgress = 0.f;
+	bPuttingAway = false;
+	PutAwayProgress = 0.f;
+
 	// notify the owner
 	if (WeaponOwner)
 	{
@@ -223,6 +228,55 @@ void AShooterWeapon::DeactivateWeapon()
 	{
 		WeaponOwner->OnWeaponDeactivated(this);
 	}
+}
+
+void AShooterWeapon::BeginPutAway()
+{
+	if (!bPuttingAway)
+	{
+		bPuttingAway = true;
+		PutAwayStarted = GetWorld()->GetTimeSeconds();
+	}
+}
+
+float AShooterWeapon::GetLoweredAlpha() const
+{
+	const float Draw = 1.f - FMath::InterpEaseOut(0.f, 1.f, DrawProgress, 2.f);
+	return FMath::Max(Draw, PutAwayProgress);
+}
+
+void AShooterWeapon::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!PawnOwner || !PawnOwner->IsLocallyControlled() || !FirstPersonMesh || IsHidden())
+	{
+		return;
+	}
+
+	DrawProgress = FMath::Min(1.f, DrawProgress + DeltaSeconds / FMath::Max(DrawTime, 0.01f));
+	if (bPuttingAway)
+	{
+		PutAwayProgress = FMath::Min(1.f, PutAwayProgress + DeltaSeconds / FMath::Max(PutAwayTime, 0.01f));
+		// the swap never came (same slot, refused): come back up
+		if (GetWorld()->GetTimeSeconds() - PutAwayStarted > 0.6)
+		{
+			bPuttingAway = false;
+		}
+	}
+	else
+	{
+		PutAwayProgress = FMath::Max(0.f, PutAwayProgress - DeltaSeconds / FMath::Max(PutAwayTime, 0.01f));
+	}
+
+	VisualKickLocation = FMath::VInterpTo(VisualKickLocation, FVector::ZeroVector, DeltaSeconds, VisualKickRecoverSpeed);
+	VisualKickRotation = FMath::RInterpTo(VisualKickRotation, FRotator::ZeroRotator, DeltaSeconds, VisualKickRecoverSpeed);
+
+	// lowered: down and tipped forward, out of the way
+	const float Low = GetLoweredAlpha();
+	const FVector Loc = VisualKickLocation + FVector(0.f, 0.f, -14.f) * Low;
+	const FRotator Rot = VisualKickRotation + FRotator(-35.f, 0.f, 10.f) * Low;
+	FirstPersonMesh->SetRelativeLocationAndRotation(Loc, Rot);
 }
 
 void AShooterWeapon::StartFiring()
@@ -363,6 +417,11 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 	{
 		WeaponOwner->PlayFiringMontage(FiringMontage);
 		WeaponOwner->AddWeaponRecoil(Kick);
+
+		// the model kicks up and back too, then settles (the pattern itself is the camera's)
+		VisualKickRotation.Pitch = FMath::Min(VisualKickRotation.Pitch + FMath::Abs(Kick.Y) * VisualKickPerRecoil, 9.f);
+		VisualKickRotation.Roll = FMath::Clamp(VisualKickRotation.Roll + Kick.X * VisualKickPerRecoil, -4.f, 4.f);
+		VisualKickLocation.X = FMath::Max(VisualKickLocation.X - VisualKickBack, -5.f);
 	}
 
 	// consume bullets

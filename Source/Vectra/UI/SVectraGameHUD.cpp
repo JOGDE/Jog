@@ -1858,6 +1858,8 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		Layer = PaintCompass(AllottedGeometry, OutDrawElements, Layer, ViewYaw);
 	}
 
+	Layer = PaintHitFeedback(AllottedGeometry, OutDrawElements, Layer, PC);
+
 	TArray<TPair<FVector, uint8>> Markers;
 	Character->GetActiveMarkers(Markers);
 	if (Markers.Num() == 0)
@@ -1888,6 +1890,92 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 			Color);
 	}
 	return Layer;
+}
+
+int32 SVectraGameHUD::PaintHitFeedback(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, APlayerController* PC) const
+{
+	using namespace VectraHUD;
+
+	const double Now = Character->GetWorld()->GetTimeSeconds();
+	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
+	const FVector2f Centre = Size * 0.5f;
+	int32 Layer = LayerId + 1;
+
+	// shield break: a quick blue flash around the screen edge
+	const float BreakAge = float(Now - Character->GetLastShieldBreakTime());
+	if (BreakAge < 0.35f)
+	{
+		const float A = 0.45f * (1.f - BreakAge / 0.35f);
+		const FLinearColor Flash(0.35f, 0.7f, 1.f, A);
+		const float T = 28.f;
+		for (const FVector4f& R : { FVector4f(0.f, 0.f, Size.X, T), FVector4f(0.f, Size.Y - T, Size.X, T), FVector4f(0.f, 0.f, T, Size.Y), FVector4f(Size.X - T, 0.f, T, Size.Y) })
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements, Layer,
+				AllottedGeometry.ToPaintGeometry(FVector2f(R.Z, R.W), FSlateLayoutTransform(FVector2f(R.X, R.Y))),
+				WhiteBrush(), ESlateDrawEffect::None, Flash);
+		}
+		const FSlateFontInfo BreakFont = Font("Bold", 16);
+		const FString Text = TEXT("SHIELD BROKEN");
+		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, BreakFont);
+		FSlateDrawElement::MakeText(OutDrawElements, Layer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(FVector2f(Centre.X - float(TextSize.X) * 0.5f, Centre.Y + 46.f))),
+			Text, BreakFont, ESlateDrawEffect::None, FLinearColor(0.55f, 0.85f, 1.f, FMath::Min(1.f, A * 3.f)));
+	}
+
+	// hit marker: four short ticks around the crosshair; headshots gold and bigger, kills red
+	const float HitAge = float(Now - Character->GetLastHitMarkerTime());
+	if (HitAge < 0.25f)
+	{
+		const uint8 Flags = Character->GetLastHitMarkerFlags();
+		const bool bHead = (Flags & AShooterCharacter::HitHead) != 0;
+		const bool bKill = (Flags & (AShooterCharacter::HitKilled | AShooterCharacter::HitDowned)) != 0;
+		FLinearColor Color = bKill ? FLinearColor(1.f, 0.2f, 0.15f, 1.f) : (bHead ? FLinearColor(1.f, 0.8f, 0.2f, 1.f) : FLinearColor::White);
+		Color.A = 1.f - HitAge / 0.25f;
+		const float Inner = bHead ? 7.f : 6.f;
+		const float Outer = (bHead ? 15.f : 12.f) + HitAge * 10.f;
+		for (const FVector2f& Dir : { FVector2f(1.f, 1.f), FVector2f(-1.f, 1.f), FVector2f(1.f, -1.f), FVector2f(-1.f, -1.f) })
+		{
+			const FVector2f D = Dir.GetSafeNormal();
+			TArray<FVector2f> Points = { Centre + D * Inner, Centre + D * Outer };
+			FSlateDrawElement::MakeLines(OutDrawElements, Layer, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, bHead ? 3.f : 2.f);
+		}
+	}
+
+	// damage numbers: rise and fade over a second. Blue = shield, white = health, gold = headshot
+	const TArray<AShooterCharacter::FVectraDamageNumber>& Numbers = Character->GetDamageNumbers();
+	if (Numbers.Num() > 0)
+	{
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		for (const AShooterCharacter::FVectraDamageNumber& N : Numbers)
+		{
+			const float Age = float(Now - N.Time);
+			if (Age > 1.f)
+			{
+				continue;
+			}
+			FVector2D Screen;
+			if (!UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, N.Location + FVector(0.f, 0.f, 40.f * Age), Screen, false))
+			{
+				continue;
+			}
+			FLinearColor Color = N.Kind == 1 ? FLinearColor(0.4f, 0.75f, 1.f, 1.f) : (N.Kind == 2 ? FLinearColor(1.f, 0.8f, 0.2f, 1.f) : FLinearColor::White);
+			Color.A = Age < 0.6f ? 1.f : 1.f - (Age - 0.6f) / 0.4f;
+			// pop in a little bigger, then settle
+			const FSlateFontInfo NumberFont = Font("Bold", Age < 0.1f ? 20 : 16);
+			const FString Text = FString::FromInt(N.Amount);
+			const FVector2D TextSize = Measure->Measure(Text, NumberFont);
+			const FVector2f Pos(float(Screen.X) + N.Drift - float(TextSize.X) * 0.5f, float(Screen.Y) - float(TextSize.Y) * 0.5f);
+			// a dark copy behind for readability
+			FSlateDrawElement::MakeText(OutDrawElements, Layer,
+				AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(Pos + FVector2f(1.5f, 1.5f))),
+				Text, NumberFont, ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, Color.A * 0.7f));
+			FSlateDrawElement::MakeText(OutDrawElements, Layer + 1,
+				AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(Pos)),
+				Text, NumberFont, ESlateDrawEffect::None, Color);
+		}
+	}
+
+	return Layer + 1;
 }
 
 int32 SVectraGameHUD::PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const

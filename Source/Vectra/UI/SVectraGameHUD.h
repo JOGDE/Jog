@@ -6,6 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class AShooterCharacter;
+class APlayerController;
 class UVectraInventoryComponent;
 class SUniformGridPanel;
 class SVerticalBox;
@@ -75,6 +76,9 @@ private:
 
 	/** Compass strip at the top of the screen (north = top of the map, -Y in the world) */
 	int32 PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const;
+
+	/** Hit markers, floating damage numbers and the shield-break flash */
+	int32 PaintHitFeedback(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, APlayerController* PC) const;
 
 	/** Sends a keypad button to the server */
 	void KeypadAction(uint8 Action);

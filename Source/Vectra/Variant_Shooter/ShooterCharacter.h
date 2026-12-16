@@ -16,6 +16,8 @@ class UPawnNoiseEmitterComponent;
 class UInputMappingContext;
 class UVectraBuildComponent;
 class UVectraGatherComponent;
+class UVectraHeldItemComponent;
+class USoundBase;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
 class UVectraCosmeticsComponent;
@@ -54,6 +56,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** Rock / hatchet / pickaxe swinging */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraGatherComponent* GatherComponent;
+
+	/** Draws the item in your hands (rock, tools, meds, grenades, kits...) on the hand socket, for you and everyone else */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraHeldItemComponent* HeldItemComponent;
 
 	/** Crafting queue */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -392,6 +398,13 @@ protected:
 	/** Server: armor reduction, headshots, character passives */
 	float ModifyIncomingDamage(float Damage, struct FDamageEvent const& DamageEvent, AActor* DamageCauser);
 
+	/** Set by ModifyIncomingDamage for the hit being processed */
+	bool bLastHitWasHead = false;
+
+	/** Server: tell whoever shot us what the hit did */
+	void SendHitFeedback(AController* EventInstigator, AActor* DamageCauser, float ShieldDamage, float HealthDamage, uint8 Flags);
+
+
 	/** The thing under the crosshair that a lock can go on (door or box) */
 	AActor* TraceForLockable(float Distance) const;
 
@@ -496,6 +509,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoStartFiring();
 
+	/** A click used the item in hand (meds, charge, throw): play its use motion here and for everyone else */
+	void PlayHeldUseMotion();
+
+	UFUNCTION(Server, Unreliable)
+	void ServerHeldUseMotion();
+
 	/** Handles stop firing input */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	void DoStopFiring();
@@ -567,6 +586,11 @@ public:
 	UVectraBuildComponent* GetBuildComponent() const { return BuildComponent; }
 
 	UVectraGatherComponent* GetGatherComponent() const { return GatherComponent; }
+
+	UVectraHeldItemComponent* GetHeldItemComponent() const { return HeldItemComponent; }
+
+	/** The gun in hand, or nullptr */
+	AShooterWeapon* GetCurrentWeapon() const { return CurrentWeapon; }
 
 	UVectraCraftingComponent* GetCraftingComponent() const { return CraftingComponent; }
 
@@ -713,6 +737,58 @@ public:
 
 	/** Live markers for the HUD: location and kind */
 	void GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) const;
+
+	// ---------- Vectra: hit feedback (hit markers, damage numbers, shield break) ----------
+
+	/** Flags for ClientHitFeedback */
+	enum EVectraHitFlags : uint8 { HitHead = 1, HitShieldBroke = 2, HitDowned = 4, HitKilled = 8 };
+
+	/** Server -> the shooter: we hit someone. Damage on the 100-HP scale, split into shield and health */
+	UFUNCTION(Client, Unreliable)
+	void ClientHitFeedback(FVector_NetQuantize Location, float ShieldDamage, float HealthDamage, uint8 Flags);
+
+	/** One floating damage number (local player only) */
+	struct FVectraDamageNumber
+	{
+		FVector Location;
+		int32 Amount = 0;
+		uint8 Kind = 0;      // 0 health, 1 shield, 2 headshot health
+		double Time = 0.0;
+		float Drift = 0.f;   // sideways offset so numbers from fast fire don't stack
+	};
+
+	const TArray<FVectraDamageNumber>& GetDamageNumbers() const { return DamageNumbers; }
+
+	/** Seconds since the last hit marker / shield break, and the flags of that hit */
+	double GetLastHitMarkerTime() const { return LastHitMarkerTime; }
+	uint8 GetLastHitMarkerFlags() const { return LastHitMarkerFlags; }
+	double GetLastShieldBreakTime() const { return LastShieldBreakTime; }
+
+	/** Sounds for the shooter (empty = silent until the audio pass fills them) */
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> HitMarkerSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> HeadshotSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> ShieldBreakSound;
+
+	/** Played instead of the hit sound when the hit downs or kills */
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> DownedSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> KillSound;
+
+protected:
+
+	TArray<FVectraDamageNumber> DamageNumbers;
+	double LastHitMarkerTime = -100.0;
+	uint8 LastHitMarkerFlags = 0;
+	double LastShieldBreakTime = -100.0;
+
+public:
 
 	/** Server: pushes the hero the world state has for us into the ability component */
 	void SyncHeroFromWorldState();
