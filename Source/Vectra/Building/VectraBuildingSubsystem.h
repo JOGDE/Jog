@@ -44,9 +44,12 @@ public:
 
 	/**
 	 *  Works out where a piece would snap when aiming from ViewLocation along ViewDir.
+	 *  Picks the nearest free slot to the aim; Previous (the last snap, if any) is kept unless
+	 *  the aim is clearly closer to another slot, so the ghost doesn't flicker between two.
+	 *  Near your own building you can aim into open air past an edge and it still snaps.
 	 *  Returns false (with a reason) when there's nothing sensible to snap to.
 	 */
-	bool ComputeSnap(EVectraPieceType Type, uint8 Rotation, const FVector& ViewLocation, const FVector& ViewDir, float PlayerYaw, const AActor* IgnoreActor, FVectraBuildPlacement& OutPlacement, FText& OutError) const;
+	bool ComputeSnap(EVectraPieceType Type, uint8 Rotation, const FVector& ViewLocation, const FVector& ViewDir, float PlayerYaw, const AActor* IgnoreActor, FVectraBuildPlacement& OutPlacement, FText& OutError, const FVectraBuildPlacement* Previous = nullptr) const;
 
 	/**
 	 *  Checks every rule for a placement: free slot, support, terrain, privilege, monuments, reach, players in the way.

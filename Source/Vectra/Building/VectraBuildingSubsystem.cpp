@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
+#include "Templates/Function.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerState.h"
 #include "ShooterCharacter.h"
@@ -203,7 +204,7 @@ FTransform UVectraBuildingSubsystem::PieceTransform(const FVectraBuildPlacement&
 	return FTransform(FRotator(0.f, P.Yaw + LocalYaw(P.Type, P.Key, P.Rotation), 0.f), Location);
 }
 
-bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation, const FVector& ViewLocation, const FVector& ViewDir, float PlayerYaw, const AActor* IgnoreActor, FVectraBuildPlacement& Out, FText& OutError) const
+bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation, const FVector& ViewLocation, const FVector& ViewDir, float PlayerYaw, const AActor* IgnoreActor, FVectraBuildPlacement& Out, FText& OutError, const FVectraBuildPlacement* Previous) const
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -214,20 +215,70 @@ bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraBuildSnap), false, IgnoreActor);
 
 	FHitResult Hit;
-	if (!World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewDir * MaxBuildDistance, ECC_Visibility, Params))
-	{
-		OutError = FText::FromString(TEXT("Aim at the ground or your base"));
-		return false;
-	}
+	const bool bHit = World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewDir * MaxBuildDistance, ECC_Visibility, Params);
 
 	Out = FVectraBuildPlacement();
 	Out.Type = Type;
 	Out.Rotation = Rotation;
 
-	AVectraBuildingPiece* Anchor = Cast<AVectraBuildingPiece>(Hit.GetActor());
-	if (!Anchor)
+	AVectraBuildingPiece* Anchor = bHit ? Cast<AVectraBuildingPiece>(Hit.GetActor()) : nullptr;
+	if (!Anchor && bHit)
 	{
 		Anchor = FindNearestPiece(Hit.ImpactPoint, 450.f);
+	}
+
+	// where we're aiming (pulled back a little so a hit on a face counts as in front of it)
+	FVector AimPoint = bHit ? Hit.ImpactPoint - ViewDir * 5.f : FVector::ZeroVector;
+
+	// open air: aiming past an edge of a building near you (at the sky, or over a drop) still snaps to it.
+	// Try the building's level planes (the one its nearest piece sits on, and the one above) along the view ray.
+	if (!Anchor && !IsInsert(Type))
+	{
+		if (AVectraBuildingPiece* Near = FindNearestPiece(ViewLocation, MaxBuildDistance + 300.f))
+		{
+			const float MaxT = bHit ? Hit.Distance : MaxBuildDistance;
+			const int32 NearLevel = Near->GridKey.Z;
+			for (int32 L = NearLevel; L <= NearLevel + 1 && !Anchor; ++L)
+			{
+				const float PlaneZ = Near->GridOrigin.Z + L * LevelHeight;
+				if (FMath::Abs(ViewDir.Z) < 0.02f)
+				{
+					continue;
+				}
+				const float T = (PlaneZ - ViewLocation.Z) / ViewDir.Z;
+				if (T < 100.f || T > MaxT)
+				{
+					continue;
+				}
+				const FVector Point = ViewLocation + ViewDir * T;
+				if (AVectraBuildingPiece* Close = FindNearestPiece(Point, 450.f))
+				{
+					if (Close->BuildingId == Near->BuildingId)
+					{
+						Anchor = Close;
+						AimPoint = Point + FVector(0.f, 0.f, L == NearLevel ? 2.f : -2.f);   // just on the building's side of the plane
+					}
+				}
+			}
+
+			// level planes missed (looking almost flat): the point on the ray closest to that piece
+			if (!Anchor)
+			{
+				const float T = FMath::Clamp(FVector::DotProduct(Near->GetActorLocation() - ViewLocation, ViewDir), 100.f, MaxT);
+				const FVector Point = ViewLocation + ViewDir * T;
+				if (FVector::Dist(Point, Near->GetActorLocation()) < 450.f)
+				{
+					Anchor = Near;
+					AimPoint = Point;
+				}
+			}
+		}
+	}
+
+	if (!bHit && !Anchor)
+	{
+		OutError = FText::FromString(TEXT("Aim at the ground or your base"));
+		return false;
 	}
 
 	// doors go into the doorway you're looking at (double/garage doors into a wall frame, bars into a window)
@@ -268,26 +319,63 @@ bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation
 
 	// where we're aiming, in the building's grid
 	const FTransform Frame = GridFrame(Out.Origin, Out.Yaw);
-	const FVector Local = Frame.InverseTransformPosition(Hit.ImpactPoint - ViewDir * 5.f);
+	const FVector Local = Frame.InverseTransformPosition(AimPoint);
+	const FVector2D Aim2D(Local.X, Local.Y);
 	const FVector2D CellF(Local.X / CellSize, Local.Y / CellSize);
 	const float LevelF = Local.Z / LevelHeight;
 
 	const FIntPoint Cell(FMath::RoundToInt(CellF.X), FMath::RoundToInt(CellF.Y));
-	const FVector2D Frac(CellF.X - Cell.X, CellF.Y - Cell.Y);
-	const bool bAlongX = FMath::Abs(Frac.X) >= FMath::Abs(Frac.Y);
-	const FIntPoint Step = bAlongX ? FIntPoint(Frac.X >= 0.f ? 1 : -1, 0) : FIntPoint(0, Frac.Y >= 0.f ? 1 : -1);
 
-	auto CellKey = [](const FIntPoint& C, int32 L) { return FIntVector(C.X, C.Y, L); };
+	// the last snap wins ties: another slot has to be this much closer to take over (no flicker)
+	const float Stickiness = 35.f;
+	const bool bHavePrevious = Previous && Previous->Type == Type && Previous->BuildingId == Out.BuildingId;
+
+	// picks the nearest free slot (or the nearest one, if all are taken, so the error says why)
+	auto PickNearest = [&](const TArray<FIntVector>& Keys, TFunctionRef<FVector2D(const FIntVector&)> Where, TFunctionRef<bool(const FIntVector&)> IsTaken) -> FIntVector
+	{
+		int32 BestFree = INDEX_NONE;
+		float BestFreeDist = TNumericLimits<float>::Max();
+		int32 BestAny = 0;
+		float BestAnyDist = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < Keys.Num(); ++i)
+		{
+			float Dist = FVector2D::Distance(Aim2D, Where(Keys[i]));
+			if (bHavePrevious && Previous->Key == Keys[i])
+			{
+				Dist -= Stickiness;
+			}
+			if (Dist < BestAnyDist)
+			{
+				BestAnyDist = Dist;
+				BestAny = i;
+			}
+			if (Dist < BestFreeDist && !IsTaken(Keys[i]))
+			{
+				BestFreeDist = Dist;
+				BestFree = i;
+			}
+		}
+		return Keys[BestFree != INDEX_NONE ? BestFree : BestAny];
+	};
+
+	auto CellCandidates = [&Cell](int32 Level)
+	{
+		TArray<FIntVector> Keys;
+		Keys.Add(FIntVector(Cell.X, Cell.Y, Level));
+		Keys.Add(FIntVector(Cell.X + 1, Cell.Y, Level));
+		Keys.Add(FIntVector(Cell.X - 1, Cell.Y, Level));
+		Keys.Add(FIntVector(Cell.X, Cell.Y + 1, Level));
+		Keys.Add(FIntVector(Cell.X, Cell.Y - 1, Level));
+		return Keys;
+	};
+	auto CellCentre = [](const FIntVector& K) { return FVector2D(K.X * CellSize, K.Y * CellSize); };
+	const int32 B = Out.BuildingId;
 
 	switch (Type)
 	{
 	case EVectraPieceType::Foundation:
 	{
-		Out.Key = CellKey(Cell, 0);
-		if (FindSurface(Out.BuildingId, Out.Key))
-		{
-			Out.Key = CellKey(Cell + Step, 0);
-		}
+		Out.Key = PickNearest(CellCandidates(0), CellCentre, [this, B](const FIntVector& K) { return FindSurface(B, K) != nullptr; });
 		break;
 	}
 
@@ -296,38 +384,35 @@ bool UVectraBuildingSubsystem::ComputeSnap(EVectraPieceType Type, uint8 Rotation
 	case EVectraPieceType::Roof:
 	{
 		const int32 Level = FMath::Max(1, FMath::CeilToInt(LevelF - 0.1f));
-		Out.Key = CellKey(Cell, Level);
-		if (FindSurface(Out.BuildingId, Out.Key))
-		{
-			Out.Key = CellKey(Cell + Step, Level);
-		}
+		Out.Key = PickNearest(CellCandidates(Level), CellCentre, [this, B](const FIntVector& K) { return FindSurface(B, K) != nullptr; });
 		break;
 	}
 
 	case EVectraPieceType::Stairs:
-	case EVectraPieceType::ToolCupboard:
 	{
 		const int32 Level = FMath::Max(0, FMath::RoundToInt(LevelF));
-		Out.Key = CellKey(Cell, Level);
-		if (Type == EVectraPieceType::Stairs && FindStairs(Out.BuildingId, Out.Key))
-		{
-			Out.Key = CellKey(Cell + Step, Level);
-		}
+		Out.Key = PickNearest(CellCandidates(Level), CellCentre, [this, B](const FIntVector& K) { return FindStairs(B, K) != nullptr; });
+		break;
+	}
+
+	case EVectraPieceType::ToolCupboard:
+	{
+		Out.Key = FIntVector(Cell.X, Cell.Y, FMath::Max(0, FMath::RoundToInt(LevelF)));
 		break;
 	}
 
 	default:
 	{
-		// walls: the cell edge nearest to where you're aiming
+		// walls: the nearest free edge of the cell you're aiming into
 		const int32 Level = FMath::Max(0, FMath::FloorToInt(LevelF + 0.02f));
-		if (bAlongX)
-		{
-			Out.Key = FIntVector(Cell.X * 2 + (Frac.X >= 0.f ? 1 : -1), Cell.Y * 2, Level);
-		}
-		else
-		{
-			Out.Key = FIntVector(Cell.X * 2, Cell.Y * 2 + (Frac.Y >= 0.f ? 1 : -1), Level);
-		}
+		TArray<FIntVector> Keys;
+		Keys.Add(FIntVector(Cell.X * 2 + 1, Cell.Y * 2, Level));
+		Keys.Add(FIntVector(Cell.X * 2 - 1, Cell.Y * 2, Level));
+		Keys.Add(FIntVector(Cell.X * 2, Cell.Y * 2 + 1, Level));
+		Keys.Add(FIntVector(Cell.X * 2, Cell.Y * 2 - 1, Level));
+		Out.Key = PickNearest(Keys,
+			[](const FIntVector& K) { return FVector2D(K.X * CellSize * 0.5f, K.Y * CellSize * 0.5f); },
+			[this, B](const FIntVector& K) { return FindWall(B, K) != nullptr; });
 		break;
 	}
 	}
@@ -424,7 +509,8 @@ bool UVectraBuildingSubsystem::ValidatePlacement(FVectraBuildPlacement& P, const
 			MaxZ = FMath::Max(MaxZ, Z);
 		}
 
-		if (MaxZ - MinZ > 250.f)
+		// a support skirt fills in under the low side (AVectraBuildingPiece::ComputeSkirtDepth)
+		if (MaxZ - MinZ > MaxFoundationSlope)
 		{
 			return Fail(TEXT("Ground is too steep"));
 		}
@@ -512,7 +598,7 @@ bool UVectraBuildingSubsystem::ValidatePlacement(FVectraBuildPlacement& P, const
 				{
 					return Fail(TEXT("The ground is in the way"));
 				}
-				if (Z < P.Origin.Z - FoundationDepth + 30.f)
+				if (Z < P.Origin.Z - FoundationDepth - MaxSkirtDepth + 30.f)
 				{
 					return Fail(TEXT("Too high off the ground"));
 				}

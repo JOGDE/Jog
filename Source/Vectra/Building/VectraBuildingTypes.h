@@ -82,6 +82,8 @@ namespace VectraBuild
 	static constexpr float LevelHeight = 300.f;   // 3 m floors
 	static constexpr float WallThickness = 20.f;
 	static constexpr float FoundationDepth = 400.f;
+	static constexpr float MaxSkirtDepth = 600.f;       // extra support a foundation can grow under its low side on a slope
+	static constexpr float MaxFoundationSlope = 500.f;  // highest minus lowest ground under a new foundation
 	static constexpr float PrivilegeRadius = 2500.f;   // tool cupboard reach (25 m)
 	static constexpr float MaxBuildDistance = 800.f;   // how far away you can place
 

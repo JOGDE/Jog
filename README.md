@@ -23,7 +23,7 @@ See **[Docs/DESIGN.md](Docs/DESIGN.md)** for the full game design and **[Docs/DE
 | WASD / Space / Shift / Ctrl | Move, jump, sprint, crouch / slide (slide-jump keeps momentum) |
 | LMB | Shoot / swing tool / place building piece or deployable |
 | R | Reload, or rotate a building piece / deployable |
-| Q or RMB | Cycle building piece |
+| Hold RMB (building plan) | Piece wheel: move the mouse to a piece, release or left click to pick it |
 | E | Interact (loot, open doors, pick hemp, use workbench) |
 | Tab / I | Inventory and crafting |
 | 1-6 | Hotbar |
