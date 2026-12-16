@@ -2,6 +2,7 @@
 Run inside the Unreal Editor (Output Log -> Python, or File -> Execute Python Script):
     py "<project>/Tools/Audio/vectra_import_sounds.py"
     py "<project>/Tools/Audio/vectra_import_sounds.py" --force      # re-import over existing assets
+    py "<project>/Tools/Audio/vectra_import_sounds.py" --force --clean   # also delete SW_ assets whose WAV is gone
 
 Turns every WAV under <project>/Audio/Placeholder/<Group>/ into a Sound Wave asset at
 /Game/Vectra/Audio/<Group>/SW_<Cue>_NN. The game finds sounds by asset name (see Docs/AUDIO.md),
@@ -26,6 +27,7 @@ DEST = "/Game/Vectra/Audio"
 
 def main():
     force = "--force" in sys.argv
+    clean = "--clean" in sys.argv
     if not os.path.isdir(SOURCE):
         unreal.log_error("[VectraSound] %s not found. Run Tools/Audio/vectra_make_placeholder_sounds.py first." % SOURCE)
         return
@@ -52,6 +54,20 @@ def main():
             task.automated = True
             task.save = False
             tasks.append(task)
+
+    if clean:
+        wanted = set()
+        for group in os.listdir(SOURCE):
+            folder = os.path.join(SOURCE, group)
+            if os.path.isdir(folder):
+                wanted |= {"%s/%s/%s" % (DEST, group, os.path.splitext(n)[0]) for n in os.listdir(folder) if n.lower().endswith(".wav")}
+        removed = 0
+        for path in unreal.EditorAssetLibrary.list_assets(DEST, recursive=True, include_folder=False):
+            package = path.split(".")[0]
+            if package.rsplit("/", 1)[-1].startswith("SW_") and package not in wanted:
+                unreal.EditorAssetLibrary.delete_asset(package)
+                removed += 1
+        unreal.log("[VectraSound] removed %d sounds that no longer have a WAV" % removed)
 
     if not tasks:
         unreal.log("[VectraSound] nothing to import (%d already there; use --force to re-import)" % skipped)
