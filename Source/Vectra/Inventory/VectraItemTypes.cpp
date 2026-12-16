@@ -161,6 +161,7 @@ namespace VectraItems
 			MakeItem(TEXT("medical_syringe"), TEXT("Adrenaline Pen"),   3,    FLinearColor(0.85f, 0.20f, 0.20f)),
 			MakeItem(TEXT("phoenix_injector"), TEXT("Phoenix Injector"), 1,  FLinearColor(0.95f, 0.55f, 0.10f)),
 			MakeItem(TEXT("trauma_kit"),      TEXT("Medkit-Nano"),      2,    FLinearColor(0.85f, 0.85f, 0.25f)),
+			MakeItem(TEXT("grapple_fuel"),    TEXT("Grapple Fuel Canister"), 3, FLinearColor(0.30f, 0.80f, 0.70f)),   // tactical ready again
 			// downed: hold E to pick yourself up (used up); carrying one also makes you revive teammates faster
 			MakeItem(TEXT("suture_kit"),      TEXT("Quantum Suture Kit"), 1,  FLinearColor(0.30f, 0.90f, 0.75f)),
 
@@ -199,7 +200,7 @@ namespace VectraItems
 			// Uncommon
 			{ TEXT("cinder_7"), 1 }, { TEXT("buzzsaw_45"), 1 }, { TEXT("breacher_12"), 1 }, { TEXT("long_line"), 1 }, { TEXT("shrapnel_8"), 1 }, { TEXT("thumper_gl"), 1 },
 			{ TEXT("rifle_ap"), 1 }, { TEXT("slag_shells"), 1 }, { TEXT("arc_cell"), 1 }, { TEXT("grenade_40mm"), 1 },
-			{ TEXT("medical_syringe"), 1 }, { TEXT("ranger_scope"), 1 }, { TEXT("hush_can"), 1 }, { TEXT("spin_booster"), 1 }, { TEXT("fat_mag"), 1 }, { TEXT("shock_grenade"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
+			{ TEXT("medical_syringe"), 1 }, { TEXT("grapple_fuel"), 1 }, { TEXT("ranger_scope"), 1 }, { TEXT("hush_can"), 1 }, { TEXT("spin_booster"), 1 }, { TEXT("fat_mag"), 1 }, { TEXT("shock_grenade"), 1 }, { TEXT("shield_cell_bundle"), 1 }, { TEXT("kevlar_rig"), 1 }, { TEXT("metal_facemask"), 1 }, { TEXT("road_sign_kilt"), 1 }, { TEXT("breach_charge"), 1 },
 			// Rare
 			{ TEXT("valkyrie_m"), 2 }, { TEXT("jolt_x"), 2 }, { TEXT("vulture_308"), 2 }, { TEXT("deadeye_mk2"), 2 }, { TEXT("slag_hammer"), 2 }, { TEXT("kinetic_0"), 2 },
 			{ TEXT("metal_chestplate"), 2 }, { TEXT("obsidian_helm"), 2 }, { TEXT("ferro_greaves"), 2 }, { TEXT("trauma_kit"), 2 }, { TEXT("heatseer_scope"), 2 }, { TEXT("gyro_brace"), 2 }, { TEXT("thermite_cluster"), 2 }, { TEXT("suture_kit"), 2 }, { TEXT("overcharge_core"), 2 }, { TEXT("harpoon_bolt"), 2 },

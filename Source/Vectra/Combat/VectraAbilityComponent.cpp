@@ -160,6 +160,16 @@ float UVectraAbilityComponent::GetTacticalCooldownLeft() const
 	return FMath::Max(0.f, TacticalReadyTime - GetServerTime());
 }
 
+bool UVectraAbilityComponent::RefillTactical()
+{
+	if (!VectraHeroes::IsValid(Hero) || GetTacticalCooldownLeft() <= 0.f)
+	{
+		return false;
+	}
+	TacticalReadyTime = GetServerTime();
+	return true;
+}
+
 float UVectraAbilityComponent::GetUltimateCooldownLeft() const
 {
 	return FMath::Max(0.f, UltimateReadyTime - GetServerTime());

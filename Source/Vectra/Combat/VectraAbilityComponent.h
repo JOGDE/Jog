@@ -42,6 +42,9 @@ public:
 
 	/** Seconds until ready (0 = ready). Works on the owning client */
 	float GetTacticalCooldownLeft() const;
+
+	/** Server: Grapple Fuel Canister makes the tactical ready now. False if it already was (or no character picked) */
+	bool RefillTactical();
 	float GetUltimateCooldownLeft() const;
 
 	/** "Q Grapple  ready     Z Jump Pad  42s" for the HUD */

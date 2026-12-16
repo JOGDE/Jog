@@ -6,6 +6,7 @@
 #include "Combat/VectraRaidTypes.h"
 #include "Combat/VectraShieldTypes.h"
 #include "Combat/VectraAttachmentTypes.h"
+#include "Combat/VectraGunTricks.h"
 #include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
@@ -319,6 +320,17 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	// armor, headshots and character passives
 	Damage = ModifyIncomingDamage(Damage, DamageEvent, DamageCauser);
 	LastDamageTime = GetWorld()->GetTimeSeconds();
+
+	// the gun's trick (burn, arc, pierce, HUD scramble, harpoon pull)
+	if (const AShooterProjectile* Bullet = Cast<AShooterProjectile>(DamageCauser))
+	{
+		FVector ShotDirection = Bullet->GetVelocity();
+		if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
+		{
+			ShotDirection = static_cast<const FPointDamageEvent&>(DamageEvent).ShotDirection;
+		}
+		VectraGunTricks::OnPlayerHit(this, Bullet->GetSourceGun(), Damage, EventInstigator, DamageCauser, ShotDirection);
+	}
 
 	// already down: hits drain the bleed-out pool (100-HP scale)
 	if (bDowned)
@@ -1851,6 +1863,57 @@ void AShooterCharacter::ClientSetRooted_Implementation(float Seconds)
 			WeakMove->SetMovementMode(MOVE_Walking);
 		}
 	}), Seconds, false);
+}
+
+void AShooterCharacter::ClientHudDisrupted_Implementation(float Seconds)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		HudDisruptedUntil = FMath::Max(HudDisruptedUntil, World->GetTimeSeconds() + Seconds);
+		ClientNotice(TEXT("HUD scrambled!"));
+	}
+}
+
+bool AShooterCharacter::IsHudDisrupted() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->GetTimeSeconds() < HudDisruptedUntil;
+}
+
+void AShooterCharacter::ApplySpeedBoost(float Multiplier, float Seconds)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	SetSpeedBoostLocal(Multiplier, Seconds);
+	if (!IsLocallyControlled())
+	{
+		ClientSpeedBoost(Multiplier, Seconds);
+	}
+}
+
+void AShooterCharacter::ClientSpeedBoost_Implementation(float Multiplier, float Seconds)
+{
+	SetSpeedBoostLocal(Multiplier, Seconds);
+}
+
+void AShooterCharacter::SetSpeedBoostLocal(float Multiplier, float Seconds)
+{
+	UVectraMovementComponent* Move = Cast<UVectraMovementComponent>(GetCharacterMovement());
+	if (!Move)
+	{
+		return;
+	}
+	Move->SpeedBoost = FMath::Max(1.0f, Multiplier);
+	TWeakObjectPtr<UVectraMovementComponent> WeakMove = Move;
+	GetWorldTimerManager().SetTimer(SpeedBoostTimer, FTimerDelegate::CreateWeakLambda(this, [WeakMove]()
+	{
+		if (WeakMove.IsValid())
+		{
+			WeakMove->SpeedBoost = 1.0f;
+		}
+	}), FMath::Max(0.1f, Seconds), false);
 }
 
 void AShooterCharacter::ServerFitAttachment_Implementation(int32 Index)

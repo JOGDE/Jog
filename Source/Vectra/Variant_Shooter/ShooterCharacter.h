@@ -868,6 +868,24 @@ public:
 	UFUNCTION(Client, Reliable)
 	void ClientSetRooted(float Seconds);
 
+	/** Server -> owner: a Jolt-X hit scrambles your compass and map markers for a moment */
+	UFUNCTION(Client, Unreliable)
+	void ClientHudDisrupted(float Seconds);
+
+	/** Local: HUD is scrambled until this world time (Jolt-X) */
+	double HudDisruptedUntil = 0.0;
+	bool IsHudDisrupted() const;
+
+	/** Server: run faster for a while (Adrenaline Pen). Sets the movement on the server and the owner together */
+	void ApplySpeedBoost(float Multiplier, float Seconds);
+
+	UFUNCTION(Client, Reliable)
+	void ClientSpeedBoost(float Multiplier, float Seconds);
+
+	/** Both sides: sets the movement component's boost and schedules it back to 1 */
+	void SetSpeedBoostLocal(float Multiplier, float Seconds);
+	FTimerHandle SpeedBoostTimer;
+
 	/** Owner -> server: fit the attachment in this inventory slot to the held gun */
 	UFUNCTION(Server, Reliable)
 	void ServerFitAttachment(int32 Index);

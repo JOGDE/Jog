@@ -78,6 +78,9 @@ protected:
 	/** Gun table damage (100-HP scale). Negative = use HitDamage */
 	float DamageOverride = -1.0f;
 
+	/** Gun item that fired this (None for NPC guns) */
+	FName SourceGun;
+
 	/** The surface we hit, for headshots */
 	FHitResult ImpactHit;
 
@@ -91,6 +94,10 @@ public:
 
 	/** Server, before spawning finishes: damage on the 100-HP scale from the gun table (replaces HitDamage) */
 	void SetDamageOverride(float InDamage) { DamageOverride = InDamage; }
+
+	/** Server, before spawning finishes: the gun item that fired it, for that gun's trick (Combat/VectraGunTricks) */
+	void SetSourceGun(FName InGun) { SourceGun = InGun; }
+	FName GetSourceGun() const { return SourceGun; }
 
 protected:
 	

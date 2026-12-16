@@ -22,6 +22,13 @@ struct FVectraConsumable
 	/** Shield points restored over ShieldSeconds (needs a shield chest piece worn) */
 	float Shield = 0.f;
 	float ShieldSeconds = 0.f;
+
+	/** Adrenaline Pen: run this much faster for SpeedSeconds (1 = no boost) */
+	float SpeedBoost = 1.f;
+	float SpeedSeconds = 0.f;
+
+	/** Grapple Fuel Canister: your tactical ability is ready again */
+	bool bRefillsTactical = false;
 };
 
 /**

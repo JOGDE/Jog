@@ -19,6 +19,8 @@
 #include "GameFramework/Pawn.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraAttachmentTypes.h"
+#include "Combat/VectraGunTricks.h"
+#include "ShooterCharacter.h"
 
 AShooterWeapon::AShooterWeapon()
 {
@@ -302,8 +304,8 @@ void AShooterWeapon::Fire()
 	// are we full auto?
 	if (bFullAuto)
 	{
-		// schedule the next shot
-		GetWorld()->GetTimerManager().SetTimer(RefireTimer, this, &AShooterWeapon::Fire, RefireRate, false);
+		// schedule the next shot (the Overclock LMG spins up: slower at the start of a spray)
+		GetWorld()->GetTimerManager().SetTimer(RefireTimer, this, &AShooterWeapon::Fire, RefireRate * VectraGunTricks::GetRefireMultiplier(GunItem, RecoilShotIndex), false);
 	} else {
 
 		// for semi-auto weapons, schedule the cooldown notification
@@ -345,12 +347,16 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 				{
 					Projectile->SetDamageOverride(ShotDamage);
 				}
+				Projectile->SetSourceGun(GunItem);
 				Projectile->FinishSpawning(ProjectileTransform);
 			}
 		}
 	}
 
-	const FVector2D Kick = ConsumeRecoilKick();
+	const FVector2D Kick = ConsumeRecoilKick() * VectraGunTricks::GetRecoilMultiplier(GunItem, PawnOwner);
+
+	// Kinetic-0 recoil jump
+	VectraGunTricks::OnFired(GunItem, Cast<AShooterCharacter>(PawnOwner));
 
 	// feedback for the player holding the gun
 	if (bIsHeldLocally)

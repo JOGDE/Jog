@@ -165,13 +165,13 @@ float UVectraMovementComponent::GetMaxSpeed() const
 	case MOVE_NavWalking:
 		if (IsCrouching())
 		{
-			return CrouchSpeed;
+			return CrouchSpeed * SpeedBoost;
 		}
-		return IsSprinting() ? SprintSpeed : RunSpeed;
+		return (IsSprinting() ? SprintSpeed : RunSpeed) * SpeedBoost;
 
 	case MOVE_Falling:
 		// used as the "wish speed" for air strafing
-		return IsSprinting() ? SprintSpeed : RunSpeed;
+		return (IsSprinting() ? SprintSpeed : RunSpeed) * SpeedBoost;
 
 	default:
 		return Super::GetMaxSpeed();

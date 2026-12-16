@@ -103,6 +103,7 @@ namespace VectraLoot
 				MakePick(TEXT("arc_cell"),        70, 40, 40),   // Energy Capacitor Cells x40
 				MakePick(TEXT("medical_syringe"), 75),           // Adrenaline Pen
 				MakePick(TEXT("shield_cell_bundle"), 70),        // shields
+				MakePick(TEXT("grapple_fuel"),    35),
 				MakePick(TEXT("ranger_scope"),    25),            // attachments
 				MakePick(TEXT("hush_can"),        20),
 				MakePick(TEXT("spin_booster"),    20),
@@ -161,6 +162,7 @@ namespace VectraLoot
 				MakePick(TEXT("trauma_kit"),      60),           // Medkit-Nano
 				MakePick(TEXT("suture_kit"),      20),           // Quantum Suture Kit (self-revive)
 				MakePick(TEXT("overcharge_core"), 45),           // shields
+				MakePick(TEXT("grapple_fuel"),    40, 1, 2),
 				MakePick(TEXT("heatseer_scope"),  15),           // attachments
 				MakePick(TEXT("gyro_brace"),      15),
 				MakePick(TEXT("ranger_scope"),    25),
