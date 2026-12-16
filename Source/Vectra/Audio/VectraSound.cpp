@@ -552,6 +552,14 @@ void UVectraSoundLibrary::Rescan()
 	Filter.ClassPaths.Add(USoundBase::StaticClass()->GetClassPathName());
 	Filter.bRecursiveClasses = true;
 
+	// uncooked (editor, PIE, -game standalone) the registry may not have scanned the folder yet: a standalone
+	// -game run never does a full scan, and a fresh editor is still gathering in the background. GetAssets
+	// would then come back empty, so scan just the sound folder now. Cooked builds ship a complete registry
+	if (!FPlatformProperties::RequiresCookedData())
+	{
+		Registry.ScanPathsSynchronous({ Settings->SoundFolder }, false);
+	}
+
 	TArray<FAssetData> Assets;
 	Registry.GetAssets(Filter, Assets);
 
