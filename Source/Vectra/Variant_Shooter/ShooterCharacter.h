@@ -916,7 +916,7 @@ public:
 
 	void DoBuildCycle();
 
-	/** Right mouse released: stop aiming down the sight */
+	/** Right mouse released: stop aiming down the sight, or pick the piece on the building plan's wheel */
 	void DoAimReleased();
 
 	/** Local only: right mouse held with a gun out. The camera zooms by the sight's AimZoom */

@@ -16,6 +16,7 @@
 #include "ShooterCharacter.h"
 #include "Crafting/VectraCraftingTypes.h"
 #include "Crafting/VectraDeployable.h"
+#include "GameFramework/PlayerController.h"
 
 const FName UVectraBuildComponent::BuildingPlanItem(TEXT("building_plan"));
 const FName UVectraBuildComponent::HammerItem(TEXT("hammer"));
@@ -163,6 +164,8 @@ bool UVectraBuildComponent::IsHoldingHammer() const
 
 void UVectraBuildComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseWheel(false);
+
 	if (Preview)
 	{
 		Preview->Destroy();
@@ -181,6 +184,8 @@ void UVectraBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 	{
 		return;
 	}
+
+	TickWheel();
 
 	if (Character->IsDead() || Character->IsInventoryOpen())
 	{
@@ -255,7 +260,9 @@ void UVectraBuildComponent::UpdatePlanPreview()
 
 	const TArray<EVectraPieceType>& Order = GetPieceOrder();
 	PieceIndex = FMath::Clamp(PieceIndex, 0, Order.Num() - 1);
-	const EVectraPieceType Type = Order[PieceIndex];
+	// while the wheel is open the ghost shows the piece under the pointer
+	const int32 Hover = GetWheelHover();
+	const EVectraPieceType Type = Order[Hover != INDEX_NONE ? Hover : PieceIndex];
 
 	const FVector ViewLocation = Character->GetFirstPersonCameraComponent()->GetComponentLocation();
 	const FVector ViewDir = Character->GetBaseAimRotation().Vector();
@@ -294,7 +301,7 @@ void UVectraBuildComponent::UpdatePlanPreview()
 		Preview->HidePreview();
 	}
 
-	FString Line = FString::Printf(TEXT("%s  -  %s\nLMB place   R rotate   RMB next piece"), *VectraBuild::GetPieceName(Type).ToString(), *Cost);
+	FString Line = FString::Printf(TEXT("%s  -  %s\nLMB place   R rotate   hold RMB pick piece"), *VectraBuild::GetPieceName(Type).ToString(), *Cost);
 	if (!bPlacementValid && !Error.IsEmpty())
 	{
 		Line = Error.ToString() + TEXT("\n") + Line;
@@ -439,6 +446,13 @@ void UVectraBuildComponent::UpdateHammerPrompt()
 
 bool UVectraBuildComponent::HandlePrimary()
 {
+	// left click while the wheel is open picks the piece instead of placing
+	if (bWheelOpen)
+	{
+		CloseWheel(true);
+		return true;
+	}
+
 	if (IsHoldingBuildingPlan())
 	{
 		if (bHasPlacement && bPlacementValid)
@@ -477,7 +491,143 @@ void UVectraBuildComponent::HandleCycle()
 {
 	if (IsHoldingBuildingPlan())
 	{
-		PieceIndex = (PieceIndex + 1) % GetPieceOrder().Num();
+		OpenWheel();
+	}
+}
+
+bool UVectraBuildComponent::HandleCycleReleased()
+{
+	if (!bWheelOpen)
+	{
+		return false;
+	}
+	CloseWheel(true);
+	return true;
+}
+
+// =====================================================================================
+//  Piece wheel
+// =====================================================================================
+
+namespace VectraWheel
+{
+	/** Mouse units for the pointer to go from the centre to the rim */
+	static constexpr float MouseUnitsToRim = 120.f;
+
+	/** Pointer has to be this far out (0..1) before a piece is picked */
+	static constexpr float DeadZone = 0.35f;
+}
+
+void UVectraBuildComponent::OpenWheel()
+{
+	if (bWheelOpen)
+	{
+		return;
+	}
+
+	AShooterCharacter* Character = GetCharacter();
+	if (!Character || !Character->IsLocallyControlled() || Character->IsDead() || Character->IsAnyWindowOpen())
+	{
+		return;
+	}
+
+	bWheelOpen = true;
+	WheelPointer = FVector2D::ZeroVector;
+
+	if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+	{
+		PC->SetIgnoreLookInput(true);
+	}
+}
+
+void UVectraBuildComponent::CloseWheel(bool bApply)
+{
+	if (!bWheelOpen)
+	{
+		return;
+	}
+
+	if (bApply)
+	{
+		const int32 Hover = GetWheelHover();
+		if (Hover != INDEX_NONE)
+		{
+			SelectPiece(Hover);
+		}
+	}
+
+	bWheelOpen = false;
+	WheelPointer = FVector2D::ZeroVector;
+
+	if (AShooterCharacter* Character = GetCharacter())
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->SetIgnoreLookInput(false);
+		}
+	}
+}
+
+int32 UVectraBuildComponent::GetWheelHover() const
+{
+	if (!bWheelOpen || WheelPointer.Size() < VectraWheel::DeadZone)
+	{
+		return INDEX_NONE;
+	}
+
+	// pieces go clockwise from the top: angle 0 = straight up
+	const int32 Count = GetPieceOrder().Num();
+	const float Step = 360.f / Count;
+	float Angle = FMath::RadiansToDegrees(FMath::Atan2(float(WheelPointer.X), float(WheelPointer.Y)));
+	Angle = FMath::Fmod(Angle + Step * 0.5f + 360.f, 360.f);
+	return FMath::Clamp(FMath::FloorToInt(Angle / Step), 0, Count - 1);
+}
+
+void UVectraBuildComponent::SelectPiece(int32 Index)
+{
+	if (GetPieceOrder().IsValidIndex(Index))
+	{
+		PieceIndex = Index;
+	}
+}
+
+FString UVectraBuildComponent::GetPieceCostText(EVectraPieceType Type, bool& bOutAffordable) const
+{
+	const AShooterCharacter* Character = GetCharacter();
+	FName CostItem;
+	int32 CostAmount = 0;
+	VectraBuild::GetPlaceCost(Type, CostItem, CostAmount);
+	CostAmount = ScaleCost(Character, CostAmount);
+	return CostText(CostItem, CostAmount, Character ? Character->GetInventory() : nullptr, bOutAffordable);
+}
+
+void UVectraBuildComponent::TickWheel()
+{
+	if (!bWheelOpen)
+	{
+		return;
+	}
+
+	AShooterCharacter* Character = GetCharacter();
+	if (!Character || !IsHoldingBuildingPlan() || Character->IsDead() || Character->IsDowned() || Character->IsAnyWindowOpen())
+	{
+		CloseWheel(false);
+		return;
+	}
+
+	APlayerController* PC = Cast<APlayerController>(Character->GetController());
+	if (!PC)
+	{
+		return;
+	}
+
+	float DeltaX = 0.f;
+	float DeltaY = 0.f;
+	PC->GetInputMouseDelta(DeltaX, DeltaY);
+	WheelPointer += FVector2D(DeltaX, DeltaY) / VectraWheel::MouseUnitsToRim;
+	if (WheelPointer.Size() > 1.f)
+	{
+		WheelPointer = WheelPointer.GetSafeNormal();
 	}
 }
 

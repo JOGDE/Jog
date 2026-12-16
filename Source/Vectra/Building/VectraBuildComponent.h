@@ -44,7 +44,8 @@ protected:
 /**
  *  Lives on the player character.
  *  Building plan in hand: aim to see the snapped preview, left click to place,
- *  R to rotate, Q / right click to pick the next piece.
+ *  R to rotate. Hold right click to open the piece wheel, move the mouse towards a piece
+ *  and let go (or left click) to pick it.
  *  Hammer in hand: aim at a piece, left click to upgrade it one grade.
  */
 UCLASS(ClassGroup=(Vectra))
@@ -68,8 +69,36 @@ public:
 	/** Left click. Returns true if a build tool used the click */
 	bool HandlePrimary();
 
-	/** Q / right click */
+	/** Right click pressed: with the building plan out, opens the piece wheel */
 	void HandleCycle();
+
+	/** Right click released: picks the piece under the wheel's pointer and closes it. Returns true if the wheel was open */
+	bool HandleCycleReleased();
+
+	// ---------- piece wheel (local only, drawn by SVectraGameHUD) ----------
+
+	bool IsWheelOpen() const { return bWheelOpen; }
+
+	/** Opens the wheel. Mouse look is paused while it's open; the mouse moves the wheel's pointer instead */
+	void OpenWheel();
+
+	/** Closes the wheel. bApply = switch to the piece under the pointer (if any) */
+	void CloseWheel(bool bApply);
+
+	/** Index into GetPieceOrder() under the pointer, or INDEX_NONE while the pointer is still in the middle */
+	int32 GetWheelHover() const;
+
+	/** Pointer offset from the wheel's centre, length 0..1 (x right, y up) */
+	FVector2D GetWheelPointer() const { return WheelPointer; }
+
+	/** Index into GetPieceOrder() of the piece the plan places */
+	int32 GetPieceIndex() const { return PieceIndex; }
+
+	/** Picks a piece by its index in GetPieceOrder() */
+	void SelectPiece(int32 Index);
+
+	/** "3 Wood (have 120)" for a piece, with Forge's discount */
+	FString GetPieceCostText(EVectraPieceType Type, bool& bOutAffordable) const;
 
 	/** R */
 	bool HandleRotate();
@@ -120,6 +149,12 @@ protected:
 
 	int32 PieceIndex = 0;
 	uint8 Rotation = 0;
+
+	bool bWheelOpen = false;
+	FVector2D WheelPointer = FVector2D::ZeroVector;
+
+	/** Reads the mouse into WheelPointer, closes the wheel if the plan was put away */
+	void TickWheel();
 
 	bool bHasPlacement = false;
 	bool bPlacementValid = false;

@@ -76,6 +76,9 @@ private:
 	/** Compass strip at the top of the screen (north = top of the map, -Y in the world) */
 	int32 PaintCompass(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, float ViewYaw) const;
 
+	/** Building plan piece wheel (hold right click): every piece around a ring, the one under the pointer lit up */
+	int32 PaintBuildWheel(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
 	/** Sends a keypad button to the server */
 	void KeypadAction(uint8 Action);
 

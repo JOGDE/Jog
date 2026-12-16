@@ -1810,6 +1810,15 @@ int32 SVectraGameHUD::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedG
 		return Layer;
 	}
 
+	// building plan wheel goes on top of the world markers but is drawn first so a Jolt-X hit can't hide it
+	if (UVectraBuildComponent* Build = Character->GetBuildComponent())
+	{
+		if (Build->IsWheelOpen())
+		{
+			Layer = PaintBuildWheel(AllottedGeometry, OutDrawElements, Layer);
+		}
+	}
+
 	// Jolt-X hit: compass and markers are scrambled (static stripes until Astra makes a real effect)
 	if (Character->IsHudDisrupted())
 	{
@@ -2004,4 +2013,145 @@ int32 SVectraGameHUD::PaintCompass(const FGeometry& AllottedGeometry, FSlateWind
 	DrawCentredText(TopLayer, FString::Printf(TEXT("%03d\u00B0"), Heading), ReadoutFont, CentreX, StripTop + StripHeight + 3.f, FLinearColor::White);
 
 	return TopLayer;
+}
+
+int32 SVectraGameHUD::PaintBuildWheel(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const
+{
+	using namespace VectraHUD;
+
+	const UVectraBuildComponent* Build = Character.IsValid() ? Character->GetBuildComponent() : nullptr;
+	if (!Build)
+	{
+		return LayerId;
+	}
+
+	const TArray<EVectraPieceType>& Order = UVectraBuildComponent::GetPieceOrder();
+	const int32 Count = Order.Num();
+	const int32 Hover = Build->GetWheelHover();
+	const int32 Current = Build->GetPieceIndex();
+
+	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
+	const FVector2f Centre = Size * 0.5f;
+	const float Radius = FMath::Min(330.f, FMath::Min(Size.X, Size.Y) * 0.38f);
+	const float TileW = 118.f;
+	const float TileH = 56.f;
+
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateFontInfo NameFont = Font("Bold", 10);
+	const FSlateFontInfo SmallFont = Font("Regular", 9);
+	const FSlateFontInfo TitleFont = Font("Bold", 15);
+
+	const int32 BackLayer = LayerId + 1;
+	const int32 TileLayer = LayerId + 2;
+	const int32 TextLayer = LayerId + 3;
+
+	auto DrawBox = [&](int32 InLayer, float X, float Y, float W, float H, const FLinearColor& Color)
+	{
+		FSlateDrawElement::MakeBox(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(W, H), FSlateLayoutTransform(FVector2f(X, Y))),
+			WhiteBrush(), ESlateDrawEffect::None, Color);
+	};
+	auto DrawCentredText = [&](int32 InLayer, const FString& Text, const FSlateFontInfo& TextFont, float X, float Y, const FLinearColor& Color)
+	{
+		const FVector2D TextSize = Measure->Measure(Text, TextFont);
+		FSlateDrawElement::MakeText(OutDrawElements, InLayer,
+			AllottedGeometry.ToPaintGeometry(FVector2f(float(TextSize.X), float(TextSize.Y)), FSlateLayoutTransform(FVector2f(X - float(TextSize.X) * 0.5f, Y))),
+			Text, TextFont, ESlateDrawEffect::None, Color);
+	};
+
+	// splits a name onto two lines when it doesn't fit the tile
+	auto WrapName = [&](const FString& Name) -> FString
+	{
+		if (Measure->Measure(Name, NameFont).X <= TileW - 8.f)
+		{
+			return Name;
+		}
+		int32 Best = INDEX_NONE;
+		for (int32 i = 0; i < Name.Len(); ++i)
+		{
+			if (Name[i] == TEXT(' ') && (Best == INDEX_NONE || FMath::Abs(i - Name.Len() / 2) < FMath::Abs(Best - Name.Len() / 2)))
+			{
+				Best = i;
+			}
+		}
+		return Best == INDEX_NONE ? Name : Name.Left(Best) + TEXT("\n") + Name.Mid(Best + 1);
+	};
+
+	// colour strip per kind of piece (placeholder until Astra styles it, #17)
+	auto GroupColor = [](EVectraPieceType Type) -> FLinearColor
+	{
+		switch (Type)
+		{
+		case EVectraPieceType::Foundation:
+		case EVectraPieceType::Floor:
+		case EVectraPieceType::FloorFrame:
+		case EVectraPieceType::Roof:
+		case EVectraPieceType::Stairs:
+			return FLinearColor(0.25f, 0.55f, 0.95f, 1.f);   // floors and levels
+		case EVectraPieceType::Door:
+		case EVectraPieceType::DoubleDoor:
+		case EVectraPieceType::GarageDoor:
+		case EVectraPieceType::WindowBars:
+			return FLinearColor(0.95f, 0.55f, 0.15f, 1.f);   // doors and defences
+		case EVectraPieceType::ToolCupboard:
+			return FLinearColor(0.35f, 0.85f, 0.40f, 1.f);   // base claim
+		default:
+			return FLinearColor(0.75f, 0.75f, 0.75f, 1.f);   // walls
+		}
+	};
+
+	// dim the world behind the wheel
+	DrawBox(BackLayer, 0.f, 0.f, Size.X, Size.Y, FLinearColor(0.f, 0.f, 0.f, 0.35f));
+
+	const float Step = 2.f * PI / Count;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const EVectraPieceType Type = Order[i];
+		const float Angle = Step * i;   // 0 = top, clockwise
+		const FVector2f TileCentre = Centre + FVector2f(FMath::Sin(Angle), -FMath::Cos(Angle)) * Radius;
+		const float X = TileCentre.X - TileW * 0.5f;
+		const float Y = TileCentre.Y - TileH * 0.5f;
+
+		bool bAffordable = false;
+		Build->GetPieceCostText(Type, bAffordable);
+
+		const bool bHover = i == Hover;
+		const bool bCurrent = i == Current;
+		const float Grow = bHover ? 6.f : 0.f;
+
+		const FLinearColor TileColor = bHover ? FLinearColor(0.85f, 0.65f, 0.15f, 0.95f)
+			: bCurrent ? FLinearColor(0.18f, 0.32f, 0.20f, 0.90f) : PanelColor;
+		DrawBox(TileLayer, X - Grow, Y - Grow, TileW + Grow * 2.f, TileH + Grow * 2.f, TileColor);
+		DrawBox(TileLayer, X - Grow, Y - Grow, 5.f, TileH + Grow * 2.f, GroupColor(Type));
+
+		const FString Name = WrapName(VectraBuild::GetPieceName(Type).ToString());
+		const FLinearColor NameColor = bHover ? FLinearColor::Black : (bAffordable ? FLinearColor::White : FLinearColor(1.f, 0.45f, 0.4f, 1.f));
+		const float NameH = float(Measure->Measure(Name, NameFont).Y);
+		DrawCentredText(TextLayer, Name, NameFont, TileCentre.X + 2.f, TileCentre.Y - NameH * 0.5f - (bCurrent ? 6.f : 0.f), NameColor);
+		if (bCurrent)
+		{
+			DrawCentredText(TextLayer, TEXT("in hand"), SmallFont, TileCentre.X + 2.f, TileCentre.Y + NameH * 0.5f - 4.f, bHover ? FLinearColor::Black : FLinearColor(0.6f, 1.f, 0.6f, 1.f));
+		}
+	}
+
+	// centre: the hovered piece and its cost
+	const float Inner = 125.f;
+	DrawBox(TileLayer, Centre.X - Inner, Centre.Y - 44.f, Inner * 2.f, 88.f, PanelColor);
+
+	const int32 Shown = Hover != INDEX_NONE ? Hover : Current;
+	if (Order.IsValidIndex(Shown))
+	{
+		bool bAffordable = false;
+		const FString Cost = Build->GetPieceCostText(Order[Shown], bAffordable);
+		DrawCentredText(TextLayer, VectraBuild::GetPieceName(Order[Shown]).ToString(), TitleFont, Centre.X, Centre.Y - 38.f, FLinearColor::White);
+		DrawCentredText(TextLayer, Cost, SmallFont, Centre.X, Centre.Y - 10.f, bAffordable ? FLinearColor(0.8f, 0.8f, 0.8f, 1.f) : FLinearColor(1.f, 0.45f, 0.4f, 1.f));
+	}
+	DrawCentredText(TextLayer, Hover != INDEX_NONE ? TEXT("Release to pick") : TEXT("Move the mouse to a piece"), SmallFont, Centre.X, Centre.Y + 18.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
+
+	// pointer dot
+	const FVector2D Pointer = Build->GetWheelPointer();
+	const FVector2f Dot = Centre + FVector2f(float(Pointer.X), -float(Pointer.Y)) * (Radius - TileH);
+	DrawBox(TextLayer, Dot.X - 5.f, Dot.Y - 5.f, 10.f, 10.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
+
+	return TextLayer;
 }

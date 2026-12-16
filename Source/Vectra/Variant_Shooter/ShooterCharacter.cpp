@@ -488,6 +488,13 @@ void AShooterCharacter::DoStartFiring()
 		return;
 	}
 
+	// left click with the piece wheel open picks the piece
+	if (BuildComponent && BuildComponent->IsWheelOpen())
+	{
+		BuildComponent->HandlePrimary();
+		return;
+	}
+
 	if (IsDead() || IsDowned() || IsAnyWindowOpen() || IsHoldingRevive())
 	{
 		return;
@@ -1725,6 +1732,12 @@ void AShooterCharacter::DoBuildCycle()
 void AShooterCharacter::DoAimReleased()
 {
 	bAimHeld = false;
+
+	// building plan: letting go of right click picks the piece on the wheel
+	if (BuildComponent)
+	{
+		BuildComponent->HandleCycleReleased();
+	}
 }
 
 void AShooterCharacter::TickAimZoom()
