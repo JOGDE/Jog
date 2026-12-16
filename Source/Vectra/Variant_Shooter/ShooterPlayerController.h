@@ -111,4 +111,8 @@ public:
 
 	/** Server: where the next respawn happens (0 = random beach) */
 	void SetPendingRespawnBag(int32 BagId) { PendingRespawnBagId = BagId; }
+
+	/** Server -> this player: a sound happened close enough to hear (VectraSound::Broadcast). Volume/pitch/range packed in bytes */
+	UFUNCTION(Client, Unreliable)
+	void ClientHearSound(FName Cue, FVector_NetQuantize Location, uint8 VolumeQ, uint8 PitchQ, uint8 RangeQ);
 };

@@ -21,6 +21,7 @@
 #include "Combat/VectraAttachmentTypes.h"
 #include "Combat/VectraGunTricks.h"
 #include "ShooterCharacter.h"
+#include "Audio/VectraSound.h"
 
 AShooterWeapon::AShooterWeapon()
 {
@@ -100,6 +101,7 @@ void AShooterWeapon::ApplyGunStats(FName Item, int32 Mods)
 	FVectraGunStats Tuned = *BaseStats;
 	float NoiseMul = 1.0f;
 	VectraAttachments::ApplyToStats(Mods, Tuned, AimZoom, NoiseMul);
+	SoundRangeScale = NoiseMul;
 	const FVectraGunStats* Stats = &Tuned;
 
 	if (const AShooterWeapon* Defaults = GetClass()->GetDefaultObject<AShooterWeapon>())
@@ -284,6 +286,11 @@ void AShooterWeapon::Fire()
 		bIsFiring = false;
 		if (CurrentBullets <= 0 && !bReloading)
 		{
+			// click
+			if (PawnOwner && PawnOwner->IsLocallyControlled())
+			{
+				VectraSound::Play(this, VectraSound::Make(TEXT("Gun"), GunItem, TEXT("Dry")), PawnOwner->GetActorLocation());
+			}
 			WeaponOwner->OnWeaponEmpty(this);
 		}
 		return;
@@ -352,6 +359,8 @@ void AShooterWeapon::FireProjectile(const FVector& TargetLocation)
 			}
 		}
 	}
+
+	PlayShotSound();
 
 	const FVector2D Kick = ConsumeRecoilKick() * VectraGunTricks::GetRecoilMultiplier(GunItem, PawnOwner);
 
@@ -464,4 +473,24 @@ const TSubclassOf<UAnimInstance>& AShooterWeapon::GetFirstPersonAnimInstanceClas
 const TSubclassOf<UAnimInstance>& AShooterWeapon::GetThirdPersonAnimInstanceClass() const
 {
 	return ThirdPersonAnimInstanceClass;
+}
+
+void AShooterWeapon::PlayShotSound()
+{
+	// suppressed guns have their own (quieter, shorter-range) shot; Gun_Default_FireSuppressed if the gun has none
+	const bool bSuppressed = SoundRangeScale < 0.6f;
+	const FName Cue = VectraSound::Make(TEXT("Gun"), GunItem.IsNone() ? FName(TEXT("Default")) : GunItem, bSuppressed ? TEXT("FireSuppressed") : TEXT("Fire"));
+	const FVector From = PawnOwner ? PawnOwner->GetPawnViewLocation() : GetActorLocation();
+
+	// the shooter hears it right away (no network wait)
+	if (PawnOwner && PawnOwner->IsLocallyControlled())
+	{
+		VectraSound::Play(this, Cue, From, 1.f, 1.f, SoundRangeScale);
+	}
+
+	// everyone else in earshot hears it from the server (up to ~1.5 km, far layer and speed-of-sound delay on their side)
+	if (HasAuthority())
+	{
+		VectraSound::Broadcast(this, Cue, From, PawnOwner, 1.f, 1.f, SoundRangeScale);
+	}
 }

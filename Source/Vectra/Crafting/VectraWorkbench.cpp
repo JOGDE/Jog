@@ -1,6 +1,7 @@
 // Vectra - workbench: unlocks better crafting recipes when you stand near it
 
 #include "Crafting/VectraWorkbench.h"
+#include "Audio/VectraSound.h"
 #include "Crafting/VectraPropKit.h"
 #include "ShooterCharacter.h"
 #include "Crafting/VectraCraftingTypes.h"
@@ -71,6 +72,7 @@ void AVectraWorkbench::OnInteract(AShooterCharacter* User)
 {
 	if (User)
 	{
+		VectraSound::Broadcast(this, TEXT("Bench_Open"), GetActorLocation());
 		User->ClientOpenTechTree(Level);
 	}
 }

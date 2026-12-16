@@ -1,6 +1,7 @@
 // Vectra - placed raiding explosives (Breach Charge, Shaped Charge)
 
 #include "Combat/VectraCharge.h"
+#include "Audio/VectraSound.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -114,6 +115,7 @@ void AVectraCharge::ServerPlace(AShooterCharacter* Character)
 	}
 
 	Inventory->RemoveItem(Item, 1);
+	VectraSound::Broadcast(Character, TEXT("Charge_Place"), Hit.ImpactPoint);
 	Charge->ChargeItem = Item;
 	Charge->FinishSpawning(Transform);
 	Charge->Arm(*ItemStats, Character->GetController());
@@ -178,7 +180,13 @@ void AVectraCharge::BeginPlay()
 		MID->SetVectorParameterValue(TEXT("Color"), bShaped ? FLinearColor(0.70f, 0.15f, 0.10f) : FLinearColor(0.55f, 0.45f, 0.20f));
 	}
 
-	// blinking red light so defenders can see (and hear, once Astra adds a sound) it ticking
+	// placed charges beep while the fuse burns, so defenders can hear where it is
+	if (FindStats(ChargeItem))
+	{
+		VectraSound::SetLoop(LoopSound, true, TEXT("Charge_Fuse_Loop"), RootComponent);
+	}
+
+	// blinking red light so defenders can see it ticking
 	if (UMaterialInstanceDynamic* LightMID = Light->CreateAndSetMaterialInstanceDynamic(0))
 	{
 		TWeakObjectPtr<UMaterialInstanceDynamic> WeakMID = LightMID;
@@ -245,6 +253,9 @@ void AVectraCharge::Explode()
 			UGameplayStatics::ApplyDamage(Victim, Stats.Damage, PlacedByController, this, nullptr);
 		}
 	}
+
+	// heard across the map: distant boom far away, arrives late (speed of sound)
+	VectraSound::Broadcast(this, VectraSound::Make(TEXT("Explo"), ChargeItem), Centre);
 
 	MulticastBoom(Centre, Stats.Radius);
 	Destroy();

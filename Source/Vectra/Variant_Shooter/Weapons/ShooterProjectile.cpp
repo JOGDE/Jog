@@ -14,6 +14,9 @@
 #include "TimerManager.h"
 #include "Building/VectraBuildingPiece.h"
 #include "ShooterCharacter.h"
+#include "Audio/VectraSound.h"
+#include "Audio/VectraFootstepComponent.h"
+#include "Camera/PlayerCameraManager.h"
 
 AShooterProjectile::AShooterProjectile()
 {
@@ -48,6 +51,32 @@ void AShooterProjectile::BeginPlay()
 	
 	// ignore the pawn that shot this projectile
 	CollisionComponent->IgnoreActorWhenMoving(GetInstigator(), true);
+
+	LastWhizCheckLocation = GetActorLocation();
+}
+
+void AShooterProjectile::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// near miss: did the bullet's path since last frame pass within ~2.5 m of my head? (not my own bullets)
+	const FVector Now = GetActorLocation();
+	if (!bWhizzed && !bHit && GetNetMode() != NM_DedicatedServer)
+	{
+		const APawn* Shooter = GetInstigator();
+		const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+		if (Camera && !(Shooter && Shooter->IsLocallyControlled()))
+		{
+			const FVector Ear = Camera->GetCameraLocation();
+			const FVector Closest = FMath::ClosestPointOnSegment(Ear, LastWhizCheckLocation, Now);
+			if (FVector::DistSquared(Closest, Ear) < FMath::Square(250.f) && FVector::DistSquared(Now, Ear) > FMath::Square(60.f))
+			{
+				bWhizzed = true;
+				VectraSound::Play(this, TEXT("Whiz_Default"), Closest);
+			}
+		}
+	}
+	LastWhizCheckLocation = Now;
 }
 
 void AShooterProjectile::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -82,6 +111,16 @@ void AShooterProjectile::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Ot
 
 	// make AI perception noise
 	MakeNoise(NoiseLoudness, GetInstigator(), GetActorLocation(), NoiseRange, NoiseTag);
+
+	// impact sound for everyone nearby (hits on players make their own body / shield sounds)
+	if (bExplodeOnHit)
+	{
+		VectraSound::Broadcast(this, TEXT("Explo_Grenade"), GetActorLocation());
+	}
+	else if (!Cast<ACharacter>(Other))
+	{
+		VectraSound::Broadcast(this, VectraSound::Make(TEXT("Impact"), UVectraFootstepComponent::GetSurfaceAt(this, Hit)), Hit.ImpactPoint);
+	}
 
 	if (bExplodeOnHit)
 	{

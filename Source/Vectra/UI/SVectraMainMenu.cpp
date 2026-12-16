@@ -18,6 +18,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Audio/VectraSound.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -59,6 +60,8 @@ namespace VectraMenu
 	static TSharedRef<SWidget> Button(const FString& Label, TFunction<void()> OnClick, int32 Size = 12)
 	{
 		return SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+			.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 			.ContentPadding(FMargin(12.f, 6.f))
 			.OnClicked_Lambda([OnClick]() { if (OnClick) { OnClick(); } return FReply::Handled(); })
 			[
@@ -293,6 +296,8 @@ FReply SVectraMainMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& 
 TSharedRef<SWidget> SVectraMainMenu::MakeNavButton(const FString& Label, TFunction<void()> OnClick)
 {
 	return SNew(SButton)
+		.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+		.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 		.ContentPadding(FMargin(16.f, 10.f))
 		.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 		[
@@ -367,6 +372,8 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServersPage()
 	auto TabButton = [this, WeakMenu](const FString& Label, int32 Tab)
 	{
 		return SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+			.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 			.ContentPadding(FMargin(12.f, 6.f))
 			.OnClicked_Lambda([this, Tab]() { SetBrowserTab(Tab); return FReply::Handled(); })
 			[
@@ -562,6 +569,8 @@ TSharedRef<SWidget> SVectraMainMenu::MakeServerRow(const FString& Title, const F
 				SNew(SBox).WidthOverride(90.f)
 				[
 					SNew(SButton)
+					.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+					.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 					.IsEnabled(!bFull)
 					.HAlign(HAlign_Center)
 					.OnClicked_Lambda([OnJoin]() { OnJoin(); return FReply::Handled(); })
@@ -647,6 +656,8 @@ TSharedRef<SWidget> SVectraMainMenu::MakeShopPage()
 		HeroTabs->AddSlot().AutoWidth().Padding(2.f)
 		[
 			SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+			.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 			.ContentPadding(FMargin(14.f, 6.f))
 			.OnClicked_Lambda([this, Hero]() { ShopHero = Hero; ShopMessage.Reset(); RebuildShop(); return FReply::Handled(); })
 			[
@@ -800,6 +811,8 @@ void SVectraMainMenu::RebuildShop()
 					SNew(SBox).WidthOverride(130.f)
 					[
 						SNew(SButton)
+						.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+						.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 						.IsEnabled(!bWearing)
 						.HAlign(HAlign_Center)
 						.ContentPadding(FMargin(10.f, 8.f))
@@ -913,6 +926,8 @@ TSharedRef<SWidget> SVectraMainMenu::MakeSettingsPage()
 	auto Cycle = [](TFunction<FString()> Label, TFunction<void()> Next)
 	{
 		return SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+			.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 			.ContentPadding(FMargin(12.f, 6.f))
 			.OnClicked_Lambda([Next]() { Next(); return FReply::Handled(); })
 			[
@@ -1146,6 +1161,8 @@ void SVectraMainMenu::RebuildParty()
 				SNew(SBox).WidthOverride(90.f)
 				[
 					SNew(SButton)
+					.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
+					.HoveredSoundOverride(VectraSound::Slate(TEXT("UI_Hover")))
 					.IsEnabled(bCanInvite)
 					.HAlign(HAlign_Center)
 					.OnClicked_Lambda([this, Id]() { if (Party.IsValid()) { Party->InviteFriend(Id); } return FReply::Handled(); })

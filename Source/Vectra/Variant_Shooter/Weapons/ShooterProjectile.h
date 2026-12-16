@@ -107,6 +107,12 @@ protected:
 	/** Gameplay cleanup */
 	virtual void EndPlay(EEndPlayReason::Type EndPlayReason) override;
 
+	/** Clients: a bullet passing close to your head makes a crack/whiz from its direction */
+	virtual void Tick(float DeltaSeconds) override;
+
+	FVector LastWhizCheckLocation = FVector::ZeroVector;
+	bool bWhizzed = false;
+
 	/** Handles collision */
 	virtual void NotifyHit(class UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 

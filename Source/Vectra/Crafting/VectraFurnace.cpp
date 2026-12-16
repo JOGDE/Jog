@@ -1,6 +1,7 @@
 // Vectra - furnace: burns wood to smelt metal and sulfur ore
 
 #include "Crafting/VectraFurnace.h"
+#include "Audio/VectraSound.h"
 #include "Crafting/VectraPropKit.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -136,6 +137,16 @@ void AVectraFurnace::OnRep_Burning()
 
 void AVectraFurnace::UpdateFireVisuals()
 {
+	// whoomp as it lights, then a crackle loop; a hiss when it goes out
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const bool bWasBurning = FireLoop != nullptr;
+		if (bBurning != bWasBurning && HasActorBegunPlay())
+		{
+			VectraSound::Play(this, bBurning ? TEXT("Furnace_Ignite") : TEXT("Furnace_Extinguish"), GetActorLocation());
+		}
+		VectraSound::SetLoop(FireLoop, bBurning, TEXT("Furnace_Loop"), RootComponent);
+	}
 	FireLight->SetVisibility(bBurning);
 	for (UInstancedStaticMeshComponent* Part : FireParts)
 	{
@@ -353,6 +364,7 @@ float AVectraFurnace::TakeDamage(float Damage, FDamageEvent const& DamageEvent, 
 
 void AVectraFurnace::Break()
 {
+	VectraSound::Broadcast(this, TEXT("Build_Collapse_Stone"), GetActorLocation());
 	// whatever was inside spills into a bag
 	VectraDeploy::DropContents(this, GetInventory(), TEXT("Furnace"));
 	Destroy();

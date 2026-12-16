@@ -118,6 +118,12 @@ protected:
 	UFUNCTION()
 	void OnRep_GunItem();
 
+	/** Gunshot sound range: 1 normally, less with a suppressor (from the attachments' noise multiplier) */
+	float SoundRangeScale = 1.f;
+
+	/** Plays (owner) or sends (server) this gun's shot sound */
+	void PlayShotSound();
+
 	/** From the gun table: seconds to reload, damage per bullet on the 100-HP scale (<= 0 = the projectile's own), pellets */
 	float ReloadTime = 2.0f;
 	float ShotDamage = -1.0f;

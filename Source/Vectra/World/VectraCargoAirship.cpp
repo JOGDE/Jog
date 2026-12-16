@@ -1,6 +1,7 @@
 // Vectra - Cargo Airship event: flies in, lands, its locked crates open on a timer, then it leaves
 
 #include "World/VectraCargoAirship.h"
+#include "Audio/VectraSound.h"
 #include "World/VectraPOIMarker.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Inventory/VectraLootContainer.h"
@@ -298,9 +299,11 @@ void AVectraCargoAirship::OnPhaseTimer()
 		DepartTime = GetServerTime() + Stay;
 		SpawnCrates();
 		Announce(FString::Printf(TEXT("Cargo airship has landed %s. Crates unlock in %d:00."), *PlaceName, FMath::RoundToInt(UnlockMinutes)));
+		VectraSound::Broadcast(this, TEXT("Airship_Horn"), GetActorLocation());
 
 		GetWorldTimerManager().SetTimer(WarningTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
+			VectraSound::Broadcast(this, TEXT("Airship_Crates_Unlock"), GetActorLocation());
 			Announce(FString::Printf(TEXT("Cargo crates %s are OPEN. The airship leaves in %d min."), *PlaceName, FMath::RoundToInt(LootMinutes)));
 		}), FMath::Max(Unlock, 0.1f), false);
 
@@ -311,6 +314,7 @@ void AVectraCargoAirship::OnPhaseTimer()
 	case EVectraCargoPhase::Landed:
 		RemoveCrates();
 		Announce(TEXT("The cargo airship is lifting off."));
+		VectraSound::Broadcast(this, TEXT("Airship_Horn"), GetActorLocation());
 		SetPhase(EVectraCargoPhase::Ascending, DescendSeconds);
 		break;
 
@@ -404,6 +408,13 @@ void AVectraCargoAirship::Tick(float DeltaSeconds)
 
 	// no sweep: the deck pushes through anything in the way (it only lands on open ground)
 	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::None);
+
+	// engines: full roar flying, a low idle while it sits on the ground
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const bool bLanded = Phase == EVectraCargoPhase::Landed;
+		VectraSound::SetLoop(EngineLoop, true, TEXT("Airship_Engine_Loop"), RootComponent, bLanded ? 0.35f : 1.f, bLanded ? 0.8f : 1.f);
+	}
 }
 
 bool AVectraCargoAirship::HasMarker() const

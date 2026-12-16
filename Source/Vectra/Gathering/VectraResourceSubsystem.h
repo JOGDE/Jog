@@ -27,6 +27,9 @@ public:
 	/** Biome letter at a world location: s d j v, or w for water / off the map */
 	TCHAR GetBiomeAt(const FVector& Location) const;
 
+	/** Same, but loads the grid on first use (clients: footstep surfaces) */
+	TCHAR GetBiomeAtLazy(const FVector& Location);
+
 protected:
 
 	bool LoadBiomeGrid();
@@ -46,6 +49,7 @@ protected:
 	FVector2D GridMin = FVector2D::ZeroVector;
 	float GridExtent = 0.f;
 	TArray<TCHAR> Grid;
+	bool bTriedGridLoad = false;
 
 	/** Cells of each biome, for picking random spots */
 	TMap<TCHAR, TArray<int32>> BiomeCells;

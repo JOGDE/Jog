@@ -6,6 +6,8 @@
 #include "Inventory/VectraLootContainer.h"
 #include "VectraArcShredder.generated.h"
 
+class UAudioComponent;
+
 class UInstancedStaticMeshComponent;
 struct FVectraItemStack;
 
@@ -61,8 +63,15 @@ protected:
 	/** First input slot holding something shreddable (INDEX_NONE = none) */
 	int32 FindInputSlot() const;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing=OnRep_SwitchedOn)
 	bool bSwitchedOn = false;
+
+	/** Clients (and the listen host): start / stop the grinding loop */
+	UFUNCTION()
+	void OnRep_SwitchedOn();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> RunLoop;
 
 	UPROPERTY(Transient)
 	TArray<UInstancedStaticMeshComponent*> Parts;

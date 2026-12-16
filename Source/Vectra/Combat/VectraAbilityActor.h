@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "VectraAbilityActor.generated.h"
 
+class UAudioComponent;
+
 class AShooterCharacter;
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
@@ -77,6 +79,10 @@ protected:
 	UBoxComponent* Trigger;
 
 	FTimerHandle PulseTimer;
+
+	/** Hum / hiss while it exists (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> LoopSound;
 
 	/** Jump pad: who was launched when (no double launches) */
 	TMap<TWeakObjectPtr<AActor>, double> LastLaunch;

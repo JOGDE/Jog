@@ -23,7 +23,10 @@ public class Vectra : ModuleRules
 			"NavigationSystem",
 			// server browser, Steam friends and parties (sessions): Steam in the game, Null (LAN) in the editor
 			"OnlineSubsystem",
-			"OnlineSubsystemUtils"
+			"OnlineSubsystemUtils",
+			// sound settings page (Project Settings -> Game -> Vectra Sound) and finding sounds by name
+			"DeveloperSettings",
+			"AssetRegistry"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });

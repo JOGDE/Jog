@@ -1,6 +1,8 @@
 // Vectra - Sentinel Auto-Sentry (auto turret) and Trip-Trigger Scatter (shotgun trap)
 
 #include "Defense/VectraAutoSentry.h"
+#include "Audio/VectraSound.h"
+#include "Audio/VectraFootstepComponent.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraCharge.h"
@@ -287,6 +289,11 @@ void AVectraAutoSentry::ThinkTick()
 	{
 		NextSearchTime = Now + 0.25;
 		Current = FindTarget(Muzzle);
+		if (Current && !IsTrap())
+		{
+			// the lock-on chirp: you know a sentry has you
+			VectraSound::Broadcast(this, TEXT("Sentry_Target"), Muzzle);
+		}
 	}
 	Target = Current;
 	if (!Current)
@@ -351,6 +358,10 @@ void AVectraAutoSentry::FireAt(AShooterCharacter* Who, const FVector& Muzzle)
 					Damage *= HitPlayer->GetMaxHealth() / 100.f;
 				}
 				UGameplayStatics::ApplyPointDamage(HitActor, Damage, Dir, Hit, nullptr, this, nullptr);
+				if (i == 0 && !Cast<AShooterCharacter>(HitActor))
+				{
+					VectraSound::Broadcast(this, VectraSound::Make(TEXT("Impact"), UVectraFootstepComponent::GetSurfaceAt(this, Hit)), Hit.ImpactPoint);
+				}
 			}
 		}
 		else
@@ -358,6 +369,9 @@ void AVectraAutoSentry::FireAt(AShooterCharacter* Who, const FVector& Muzzle)
 			LastEnd = End;
 		}
 	}
+
+	// the gun inside makes its own shot sound (the trap fires buckshot like a pump shotgun)
+	VectraSound::Broadcast(this, IsTrap() ? FName(TEXT("Gun_breacher_12_Fire")) : VectraSound::Make(TEXT("Gun"), GetGun(), TEXT("Fire")), Muzzle);
 
 	MulticastShot(Muzzle, LastEnd);
 }
@@ -413,6 +427,7 @@ bool AVectraAutoSentry::CanPickUp(FText& OutReason) const
 
 void AVectraAutoSentry::Break()
 {
+	VectraSound::Broadcast(this, TEXT("Build_Collapse_Metal"), GetActorLocation());
 	VectraDeploy::DropContents(this, Inventory, GetContainerTitle().ToString());
 	Destroy();
 }

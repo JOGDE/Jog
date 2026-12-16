@@ -1,6 +1,7 @@
 // Vectra - food, water, healing items and slow health regen
 
 #include "Survival/VectraSurvivalComponent.h"
+#include "Audio/VectraSound.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraItemTypes.h"
 #include "Combat/VectraShieldTypes.h"
@@ -200,6 +201,18 @@ void UVectraSurvivalComponent::ServerUseHeld_Implementation()
 	{
 		Character->ApplySpeedBoost(Use->SpeedBoost, Use->SpeedSeconds);
 	}
+
+	// use sound for everyone nearby (bandage rip, syringe hiss, shield cell charge, eating, drinking)
+	FName UseCue = TEXT("Item_Eat");
+	if (Item == TEXT("bandage"))                  UseCue = TEXT("Heal_Bandage");
+	else if (Item == TEXT("medical_syringe"))     UseCue = TEXT("Heal_Syringe");
+	else if (Item == TEXT("trauma_kit"))          UseCue = TEXT("Heal_Medkit");
+	else if (Item == TEXT("phoenix_injector"))    UseCue = TEXT("Heal_Injector");
+	else if (Item == TEXT("grapple_fuel"))        UseCue = TEXT("Item_FuelCanister");
+	else if (Item == TEXT("overcharge_core"))     UseCue = TEXT("Shield_Battery");
+	else if (Use->Shield > 0.f)                   UseCue = TEXT("Shield_Cell");
+	else if (Use->Water > 0.f && Use->Calories <= 0.f) UseCue = TEXT("Item_Drink");
+	VectraSound::Broadcast(Character, UseCue, Character->GetActorLocation());
 
 	Character->ClientNotice(FString::Printf(TEXT("Used %s"), *VectraItems::GetDisplayName(Item).ToString()));
 }

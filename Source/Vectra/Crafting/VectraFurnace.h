@@ -7,6 +7,8 @@
 #include "Crafting/VectraDeployable.h"
 #include "VectraFurnace.generated.h"
 
+class UAudioComponent;
+
 class UInstancedStaticMeshComponent;
 class UPointLightComponent;
 
@@ -86,6 +88,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere)
 	UPointLightComponent* FireLight;
+
+	/** Crackling fire while it burns (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> FireLoop;
 
 	UPROPERTY(VisibleAnywhere)
 	UStaticMeshComponent* Art;

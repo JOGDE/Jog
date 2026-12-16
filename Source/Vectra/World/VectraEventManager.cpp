@@ -1,6 +1,7 @@
 // Vectra - server events: schedules them and announces them to everyone
 
 #include "World/VectraEventManager.h"
+#include "Audio/VectraSound.h"
 #include "World/VectraServerEvent.h"
 #include "World/VectraCargoAirship.h"
 #include "GameFramework/GameStateBase.h"
@@ -121,6 +122,9 @@ void AVectraEventManager::Announce(const FString& Message)
 	Announcement = Message;
 	AnnouncementServerTime = GameState ? GameState->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	ForceNetUpdate();
+
+	// the whole server hears the announcement chime (2D)
+	VectraSound::Broadcast(this, TEXT("Event_Announce"), FVector::ZeroVector);
 	UE_LOG(LogTemp, Log, TEXT("[Vectra event] %s"), *Message);
 }
 

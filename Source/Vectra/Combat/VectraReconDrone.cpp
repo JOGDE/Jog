@@ -1,6 +1,7 @@
 // Vectra - Warden's ultimate: a recon drone the player flies while their body stands still
 
 #include "Combat/VectraReconDrone.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Crafting/VectraPropKit.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -102,6 +103,11 @@ void AVectraReconDrone::BeginPlay()
 	for (UInstancedStaticMeshComponent* Part : Parts)
 	{
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		VectraSound::SetLoop(RotorLoop, true, TEXT("Drone_Hover_Loop"), RootComponent);
 	}
 
 	if (HasAuthority())
@@ -255,6 +261,7 @@ void AVectraReconDrone::Ping()
 	if (Pilot && !bEnded)
 	{
 		UVectraAbilityComponent::ScanForTeam(Pilot, GetActorLocation(), PingRadius, 2, PingInterval + 0.5f);
+		VectraSound::Broadcast(this, TEXT("Drone_Ping"), GetActorLocation());
 	}
 }
 
@@ -268,6 +275,7 @@ void AVectraReconDrone::EndDrone()
 
 	GetWorldTimerManager().ClearTimer(PingTimer);
 	GetWorldTimerManager().ClearTimer(EndTimer);
+	VectraSound::Broadcast(this, TEXT("Drone_End"), GetActorLocation());
 
 	if (Pilot && Pilot->GetPilotedDrone() == this)
 	{

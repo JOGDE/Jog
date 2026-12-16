@@ -1,6 +1,7 @@
 // Vectra - things abilities put into the world: jump pad, drones, smoke, shield wall, barricades
 
 #include "Combat/VectraAbilityActor.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Crafting/VectraPropKit.h"
@@ -91,6 +92,20 @@ void AVectraAbilityActor::BeginPlay()
 	Super::BeginPlay();
 
 	BuildVisuals();
+
+	// sound of each ability object: walls slam down, drones and the shield hum, smoke hisses
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		switch (Kind)
+		{
+		case EVectraAbilityActor::JumpPad:    VectraSound::SetLoop(LoopSound, true, TEXT("Ability_JumpPad_Loop"), RootComponent); break;
+		case EVectraAbilityActor::ReconDrone:
+		case EVectraAbilityActor::HealDrone:  VectraSound::SetLoop(LoopSound, true, TEXT("Drone_Hover_Loop"), RootComponent); break;
+		case EVectraAbilityActor::Smoke:      VectraSound::SetLoop(LoopSound, true, TEXT("Ability_Smoke_Loop"), RootComponent); break;
+		case EVectraAbilityActor::ShieldWall: VectraSound::SetLoop(LoopSound, true, TEXT("Ability_ShieldWall_Loop"), RootComponent); break;
+		default:                              VectraSound::Play(this, TEXT("Ability_Wall_Slam"), GetActorLocation()); break;
+		}
+	}
 
 	if (HasAuthority())
 	{
@@ -255,6 +270,16 @@ void AVectraAbilityActor::NotifyActorBeginOverlap(AActor* OtherActor)
 	}
 	LastLaunch.Add(Character, Now);
 
+	// boing: the jumper hears it at once, everyone else from the server
+	if (Character->IsLocallyControlled())
+	{
+		VectraSound::Play(this, TEXT("Ability_JumpPad_Launch"), GetActorLocation());
+	}
+	if (HasAuthority())
+	{
+		VectraSound::Broadcast(this, TEXT("Ability_JumpPad_Launch"), GetActorLocation(), Character);
+	}
+
 	Character->LaunchCharacter(GetActorForwardVector() * 700.f + FVector(0, 0, 1500.f), true, true);
 }
 
@@ -313,6 +338,7 @@ float AVectraAbilityActor::TakeDamage(float Damage, FDamageEvent const& DamageEv
 	Health -= Taken;
 	if (Health <= 0.f)
 	{
+		VectraSound::Broadcast(this, Kind == EVectraAbilityActor::FerroWall || Kind == EVectraAbilityActor::Barricade ? TEXT("Build_Collapse_Metal") : TEXT("Ability_Break"), GetActorLocation());
 		Destroy();
 	}
 	return Taken;

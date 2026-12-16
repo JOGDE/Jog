@@ -1,6 +1,7 @@
 // Vectra - fortifications, traps and the raid alarm (see the header)
 
 #include "Defense/VectraDefenseDeployable.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Combat/VectraCharge.h"
 #include "Crafting/VectraPropKit.h"
@@ -203,12 +204,14 @@ void AVectraDefenseDeployable::TrapTick()
 		case EVectraDefenseKind::SpikeMat:
 			// 12 HP a second while you stand on it
 			UGameplayStatics::ApplyDamage(Player, 3.f * Scale, nullptr, this, nullptr);
+			VectraSound::Broadcast(this, TEXT("Trap_Spike"), Player->GetActorLocation());
 			break;
 
 		case EVectraDefenseKind::JawSnare:
 			UGameplayStatics::ApplyDamage(Player, 35.f * Scale, nullptr, this, nullptr);
 			RootPlayer(Player, 4.f);
 			Player->ClientNotice(TEXT("Caught in a Jaw-Snare!"));
+			VectraSound::Broadcast(this, TEXT("Trap_Snare_Snap"), GetActorLocation());
 			bState = true;   // sprung
 			OnRep_State();
 			ForceNetUpdate();
@@ -217,6 +220,7 @@ void AVectraDefenseDeployable::TrapTick()
 		case EVectraDefenseKind::ShockCapMine:
 			// a click, then it goes
 			bDetonating = true;
+			VectraSound::Broadcast(this, TEXT("Trap_Mine_Click"), GetActorLocation());
 			GetWorldTimerManager().SetTimer(TrapTimer, this, &AVectraDefenseDeployable::Detonate, 0.25f, false);
 			return;
 
@@ -278,6 +282,7 @@ void AVectraDefenseDeployable::Detonate()
 		UGameplayStatics::ApplyDamage(Player, 80.f * FMath::Lerp(1.f, 0.25f, Alpha) * (Player->GetMaxHealth() / 100.f), nullptr, this, nullptr);
 	}
 
+	VectraSound::Broadcast(this, TEXT("Explo_Mine"), Centre);
 	MulticastBoom(Centre, Radius);
 	Destroy();
 }
@@ -333,6 +338,7 @@ void AVectraDefenseDeployable::TriggerAlarm(const FVector& Where, const FString&
 		if (Id == OwnerId || (State && State->AreTeammates(OwnerId, Id)))
 		{
 			Player->ClientNotice(FString::Printf(TEXT("RESONANCE ALARM: your base is under attack (%s)"), *What));
+			VectraSound::SendToPawn(Player, TEXT("Event_RaidAlarm"));
 			if (!Pinger)
 			{
 				Pinger = Player;
@@ -394,11 +400,13 @@ void AVectraDefenseDeployable::OnInteract(AShooterCharacter* User)
 			return;
 		}
 		bState = !bState;
+		VectraSound::Broadcast(this, bState ? TEXT("Door_Open_Gate") : TEXT("Door_Close_Gate"), GetActorLocation());
 		OnRep_State();
 		ForceNetUpdate();
 	}
 	else if (Kind == EVectraDefenseKind::JawSnare && bState)
 	{
+		VectraSound::Broadcast(this, TEXT("Trap_Snare_Set"), GetActorLocation());
 		bState = false;
 		OnRep_State();
 		ForceNetUpdate();
@@ -407,6 +415,11 @@ void AVectraDefenseDeployable::OnInteract(AShooterCharacter* User)
 
 void AVectraDefenseDeployable::OnRep_State()
 {
+	if (Kind == EVectraDefenseKind::ResonanceAlarm && GetNetMode() != NM_DedicatedServer)
+	{
+		VectraSound::SetLoop(AlarmLoop, bState, TEXT("Alarm_Siren_Loop"), RootComponent);
+	}
+
 	if (Kind == EVectraDefenseKind::SiegeGate)
 	{
 		GateHinge->SetRelativeRotation(FRotator(0.f, bState ? 95.f : 0.f, 0.f));

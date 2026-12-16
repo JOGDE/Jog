@@ -10,6 +10,7 @@
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Audio/VectraSound.h"
 
 namespace VectraGunTricks
 {
@@ -62,6 +63,10 @@ namespace VectraGunTricks
 		if (bInAir || bShootingDown)
 		{
 			Shooter->LaunchCharacter(-Aim.Vector() * 750.f, false, bShootingDown);
+			if (Shooter->IsLocallyControlled())
+			{
+				VectraSound::Play(Shooter, TEXT("Gun_kinetic_0_Blowback"), Shooter->GetActorLocation());
+			}
 		}
 	}
 
@@ -136,6 +141,7 @@ namespace VectraGunTricks
 			Hit.Add(Best);
 			TGuardValue<bool> Guard(bInTrick, true);
 			UGameplayStatics::ApplyDamage(Best, Damage * 0.4f, By, Causer, nullptr);
+			VectraSound::Broadcast(World, TEXT("Impact_Arc_Chain"), Best->GetActorLocation());
 			DrawDebugLine(World, From->GetActorLocation(), Best->GetActorLocation(), FColor(120, 200, 255), false, 0.25f, 0, 2.f);   // placeholder arc (Astra)
 			From = Best;
 		}
@@ -176,6 +182,7 @@ namespace VectraGunTricks
 			}
 			TGuardValue<bool> Guard(bInTrick, true);
 			UGameplayStatics::ApplyDamage(Next, Damage * Share, By, Causer, nullptr);
+			VectraSound::Broadcast(World, TEXT("Impact_Rail_Pierce"), Next->GetActorLocation());
 			Params.AddIgnoredActor(Next);
 			Start = Next->GetActorLocation();
 		}
@@ -191,10 +198,12 @@ namespace VectraGunTricks
 		if (Gun == TEXT("cinder_7"))
 		{
 			Burn(Victim, By);
+			VectraSound::Broadcast(Victim, TEXT("Impact_Cinder_Ignite"), Victim->GetActorLocation());
 		}
 		else if (Gun == TEXT("jolt_x"))
 		{
 			Victim->ClientHudDisrupted(2.f);
+			VectraSound::Broadcast(Victim, TEXT("Impact_Jolt_Zap"), Victim->GetActorLocation());
 		}
 		else if (Gun == TEXT("arc_welder"))
 		{
@@ -219,6 +228,7 @@ namespace VectraGunTricks
 			{
 				const FVector Pull = (Shooter->GetActorLocation() - Victim->GetActorLocation()).GetSafeNormal2D() * 900.f + FVector(0.f, 0.f, 250.f);
 				Victim->LaunchCharacter(Pull, true, true);
+				VectraSound::Broadcast(Victim, TEXT("Impact_Harpoon_Yank"), Victim->GetActorLocation());
 			}
 		}
 	}
