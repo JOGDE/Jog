@@ -120,6 +120,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Vectra|Held Item")
 	float UseAlpha = 0.f;
 
+	/** 0 ready .. 1 lowered, while a gun or item is being drawn or put away (drive the arms down with it) */
+	UPROPERTY(BlueprintReadOnly, Category="Vectra|Held Item")
+	float LoweredAlpha = 0.f;
+
 	// ---------------------------------------------------------------- tuning
 
 	/** Speed where SprintAlpha starts and reaches 1 */

@@ -138,6 +138,9 @@ void UVectraHeldItemComponent::RebuildVisuals()
 	if (bLocal && Character->GetFirstPersonMesh())
 	{
 		FirstPersonRoot = BuildModel(Character->GetFirstPersonMesh(), true, Parts, FirstPersonLeftHand);
+		DrawProgress = 0.f;
+		PutAwayProgress = 0.f;
+		bPuttingAway = false;
 	}
 
 	// third-person copy on the body: everyone else sees it, and it still casts the owner's shadow
@@ -425,9 +428,10 @@ void UVectraHeldItemComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	switch (Grip.Style)
 	{
 	case EVectraGripStyle::OneHandTool:
-		// chop: the head comes forward and down from the wrist
+		// swing: down and across from right to left, reaching forward, then back to the chest (reference video)
 		Rot.Pitch -= 70.f * UseAlpha;
-		Loc += FVector(6.f, 0.f, -3.f) * UseAlpha;
+		Rot.Roll -= 30.f * UseAlpha;
+		Loc += FVector(8.f, -7.f, -4.f) * UseAlpha;
 		break;
 	case EVectraGripStyle::Throwable:
 	case EVectraGripStyle::Charge:
@@ -445,11 +449,42 @@ void UVectraHeldItemComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		break;
 	}
 
-	for (USceneComponent* Root : { FirstPersonRoot.Get(), ThirdPersonRoot.Get() })
+	if (ThirdPersonRoot)
 	{
-		if (Root)
+		ThirdPersonRoot->SetRelativeLocationAndRotation(Loc, Rot);
+	}
+
+	// first person: comes up from below when it's taken out, drops away when you switch
+	DrawProgress = FMath::Min(1.f, DrawProgress + DeltaTime / 0.22f);
+	if (bPuttingAway)
+	{
+		PutAwayProgress = FMath::Min(1.f, PutAwayProgress + DeltaTime / 0.1f);
+		if (GetWorld()->GetTimeSeconds() - PutAwayStarted > 0.6)
 		{
-			Root->SetRelativeLocationAndRotation(Loc, Rot);
+			bPuttingAway = false;
 		}
 	}
+	else
+	{
+		PutAwayProgress = FMath::Max(0.f, PutAwayProgress - DeltaTime / 0.1f);
+	}
+	if (FirstPersonRoot)
+	{
+		const float Low = GetLoweredAlpha();
+		FirstPersonRoot->SetRelativeLocationAndRotation(Loc + FVector(0.f, 0.f, -14.f) * Low, Rot + FRotator(-35.f, 0.f, 10.f) * Low);
+	}
+}
+
+void UVectraHeldItemComponent::BeginPutAway()
+{
+	if (FirstPersonRoot && !bPuttingAway)
+	{
+		bPuttingAway = true;
+		PutAwayStarted = GetWorld()->GetTimeSeconds();
+	}
+}
+
+float UVectraHeldItemComponent::GetLoweredAlpha() const
+{
+	return FMath::Max(1.f - FMath::InterpEaseOut(0.f, 1.f, DrawProgress, 2.f), PutAwayProgress);
 }

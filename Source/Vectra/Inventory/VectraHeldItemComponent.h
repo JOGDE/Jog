@@ -67,6 +67,13 @@ public:
 	/** Play a use motion on this machine (the local player calls it the moment they click) */
 	void PlayUseMotion(float Duration = 0.35f);
 
+	/** Local: lower the item before a swap (a hotbar key was pressed) */
+	void BeginPutAway();
+
+	/** 0 when ready, up to 1 while being drawn or put away: for anim Blueprints */
+	UFUNCTION(BlueprintPure, Category="Vectra|Held Item")
+	float GetLoweredAlpha() const;
+
 	/** Server: play a use motion for everyone else (the owner already played theirs) */
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastUseMotion(float Duration);
@@ -157,4 +164,9 @@ protected:
 	float UseProgress = -1.f;
 	float UseDuration = 0.35f;
 	float UseAlpha = 0.f;
+
+	float DrawProgress = 1.f;
+	float PutAwayProgress = 0.f;
+	bool bPuttingAway = false;
+	double PutAwayStarted = 0.0;
 };

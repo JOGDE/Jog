@@ -17,6 +17,7 @@ class UInputMappingContext;
 class UVectraBuildComponent;
 class UVectraGatherComponent;
 class UVectraHeldItemComponent;
+class USoundBase;
 class UVectraSurvivalComponent;
 class UVectraAbilityComponent;
 class UVectraCosmeticsComponent;
@@ -397,6 +398,13 @@ protected:
 	/** Server: armor reduction, headshots, character passives */
 	float ModifyIncomingDamage(float Damage, struct FDamageEvent const& DamageEvent, AActor* DamageCauser);
 
+	/** Set by ModifyIncomingDamage for the hit being processed */
+	bool bLastHitWasHead = false;
+
+	/** Server: tell whoever shot us what the hit did */
+	void SendHitFeedback(AController* EventInstigator, AActor* DamageCauser, float ShieldDamage, float HealthDamage, uint8 Flags);
+
+
 	/** The thing under the crosshair that a lock can go on (door or box) */
 	AActor* TraceForLockable(float Distance) const;
 
@@ -729,6 +737,51 @@ public:
 
 	/** Live markers for the HUD: location and kind */
 	void GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) const;
+
+	// ---------- Vectra: hit feedback (hit markers, damage numbers, shield break) ----------
+
+	/** Flags for ClientHitFeedback */
+	enum EVectraHitFlags : uint8 { HitHead = 1, HitShieldBroke = 2, HitDowned = 4, HitKilled = 8 };
+
+	/** Server -> the shooter: we hit someone. Damage on the 100-HP scale, split into shield and health */
+	UFUNCTION(Client, Unreliable)
+	void ClientHitFeedback(FVector_NetQuantize Location, float ShieldDamage, float HealthDamage, uint8 Flags);
+
+	/** One floating damage number (local player only) */
+	struct FVectraDamageNumber
+	{
+		FVector Location;
+		int32 Amount = 0;
+		uint8 Kind = 0;      // 0 health, 1 shield, 2 headshot health
+		double Time = 0.0;
+		float Drift = 0.f;   // sideways offset so numbers from fast fire don't stack
+	};
+
+	const TArray<FVectraDamageNumber>& GetDamageNumbers() const { return DamageNumbers; }
+
+	/** Seconds since the last hit marker / shield break, and the flags of that hit */
+	double GetLastHitMarkerTime() const { return LastHitMarkerTime; }
+	uint8 GetLastHitMarkerFlags() const { return LastHitMarkerFlags; }
+	double GetLastShieldBreakTime() const { return LastShieldBreakTime; }
+
+	/** Sounds for the shooter (empty = silent until the audio pass fills them) */
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> HitMarkerSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> HeadshotSound;
+
+	UPROPERTY(EditAnywhere, Category="Vectra|Hit Feedback")
+	TSoftObjectPtr<USoundBase> ShieldBreakSound;
+
+protected:
+
+	TArray<FVectraDamageNumber> DamageNumbers;
+	double LastHitMarkerTime = -100.0;
+	uint8 LastHitMarkerFlags = 0;
+	double LastShieldBreakTime = -100.0;
+
+public:
 
 	/** Server: pushes the hero the world state has for us into the ability component */
 	void SyncHeroFromWorldState();

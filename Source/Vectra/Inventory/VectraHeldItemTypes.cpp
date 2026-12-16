@@ -74,7 +74,8 @@ namespace VectraHeldItems
 
 	bool IsTwoHandedStyle(EVectraGripStyle Style)
 	{
-		return Style == EVectraGripStyle::Deployable || Style == EVectraGripStyle::Launcher;
+		// meds and food: both hands near the chest (Jonah's reference video, 2026-12-16)
+		return Style == EVectraGripStyle::Deployable || Style == EVectraGripStyle::Launcher || Style == EVectraGripStyle::Consumable;
 	}
 
 	FVectraHeldGrip GetGrip(FName ItemId)
@@ -86,11 +87,16 @@ namespace VectraHeldItems
 		switch (Grip.Style)
 		{
 		case EVectraGripStyle::OneHandTool:
-			// handle through the fist, head up and tipped a little forward
-			Grip.Rotation = FRotator(-15.f, 0.f, 0.f);
+			// handle through the fist, head up and angled forward and down, held at the chest (reference video)
+			Grip.Rotation = FRotator(-30.f, 0.f, 0.f);
+			break;
+		case EVectraGripStyle::Consumable:
+			// in the right palm, the left hand cupped on the other side of it
+			Grip.Offset = FVector(2.f, 0.f, 1.f);
+			Grip.LeftHandOffset = FVector(0.f, -7.f, 0.f);
+			Grip.LeftHandRotation = FRotator(0.f, 0.f, 180.f);
 			break;
 		case EVectraGripStyle::Throwable:
-		case EVectraGripStyle::Consumable:
 		case EVectraGripStyle::SmallItem:
 			// sits in the palm, a touch forward of the fist centre so the fingers close around it
 			Grip.Offset = FVector(2.f, 0.f, 1.f);

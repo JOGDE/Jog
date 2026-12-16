@@ -4,6 +4,7 @@
 #include "Inventory/VectraHeldItemComponent.h"
 #include "Movement/VectraMovementComponent.h"
 #include "ShooterCharacter.h"
+#include "ShooterWeapon.h"
 #include "Components/SkeletalMeshComponent.h"
 
 void UVectraAnimInstance::NativeInitializeAnimation()
@@ -101,6 +102,7 @@ void UVectraAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	bHoldingItem = GripStyle != EVectraGripStyle::None && GripStyle != EVectraGripStyle::Gun;
 	bTwoHandedGrip = bHoldingItem && Held->IsTwoHanded();
 	UseAlpha = (bHoldingItem && Held) ? Held->GetUseAlpha() : 0.f;
+	LoweredAlpha = bHoldingGun ? Character->GetCurrentWeapon()->GetLoweredAlpha() : ((bHoldingItem && Held) ? Held->GetLoweredAlpha() : 0.f);
 
 	FTransform LeftWorld;
 	const bool bLeftTarget = bTwoHandedGrip && !bIsDowned && Held->GetLeftHandTarget(bIsFirstPerson, LeftWorld);
