@@ -111,7 +111,26 @@ public:
 	virtual uint8 GetLockVisual() const override { return LockVisual; }
 
 	/** Fills a component with this piece type's grey-box boxes (also used by the placement preview) */
-	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type);
+	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen = false);
+
+	// ---------- raid feedback ----------
+
+	/** 0 Intact, 1 Fractured (under 75% HP), 2 Critical (under 35% HP). Breached = destroyed */
+	UPROPERTY(ReplicatedUsing=OnRep_DamageState, BlueprintReadOnly, Category="Building")
+	uint8 DamageState = 0;
+
+	/** Hook for Astra's cracked / broken looks (0 Intact, 1 Fractured, 2 Critical) */
+	UFUNCTION(BlueprintImplementableEvent, Category="Building")
+	void BP_OnDamageStateChanged(uint8 NewState);
+
+	/** Tool cupboard only: the Core Registry raid log, newest first ("14:02  Blast-Pack hit Stone Wall (Nova)") */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category="Building")
+	TArray<FString> RaidLog;
+
+	static constexpr int32 MaxRaidLog = 20;
+
+	/** Server: add a line to the cupboard's raid log */
+	void AddRaidLogEntry(const FString& Entry);
 
 	//~ IVectraInteractable
 	virtual FText GetInteractPrompt() const override;
@@ -131,6 +150,12 @@ protected:
 
 	UFUNCTION()
 	void OnRep_DoorOpen();
+
+	UFUNCTION()
+	void OnRep_DamageState();
+
+	/** Server: refresh DamageState from Health */
+	void UpdateDamageState();
 
 	UFUNCTION()
 	void OnRep_LockVisual();

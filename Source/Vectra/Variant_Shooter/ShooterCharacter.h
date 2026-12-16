@@ -149,6 +149,9 @@ protected:
 	bool bInventoryOpen = false;
 	bool bHeroSelectOpen = false;
 	bool bMapOpen = false;
+
+	/** Workbench tech tree window: the level shown (0 = closed). Local only */
+	int32 TechTreeLevel = 0;
 	bool bPauseMenuOpen = false;
 	TWeakObjectPtr<AActor> LockPanelTarget;
 	bool bLockPanelSetMode = false;
@@ -580,6 +583,13 @@ public:
 	// ---------- Vectra: map and team pings ----------
 
 	bool IsMapOpen() const { return bMapOpen; }
+
+	/** Server -> owner: E on a workbench opens its tech tree */
+	UFUNCTION(Client, Reliable)
+	void ClientOpenTechTree(int32 BenchLevel);
+
+	int32 GetTechTreeLevel() const { return TechTreeLevel; }
+	void CloseTechTree();
 	void SetMapOpen(bool bOpen);
 
 	/** Pings your team (or just you, solo) has on the map. Server-set, owner only */
@@ -729,6 +739,13 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerGiveResources();
 
+	/** Dev cheat: the raid and base defense set (explosives, launcher, traps, sentry, walls). Type VectraGiveRaidKit in the console */
+	UFUNCTION(Exec)
+	void VectraGiveRaidKit();
+
+	UFUNCTION(Server, Reliable)
+	void ServerGiveRaidKit();
+
 	/** Dev cheat: starts a cargo airship event now. Type VectraCargoEvent in the console */
 	UFUNCTION(Exec)
 	void VectraCargoEvent();
@@ -755,6 +772,14 @@ public:
 	/** Owner -> server: place the held Breach/Shaped Charge where we're looking */
 	UFUNCTION(Server, Reliable)
 	void ServerPlaceCharge();
+
+	/** Server -> owner: held in place by a Jaw-Snare for a few seconds (the server does the same) */
+	UFUNCTION(Client, Reliable)
+	void ClientSetRooted(float Seconds);
+
+	/** Owner -> server: throw the held Slag-Flask / Blast-Pack / Pyre-Shaft, or fire the Apex-Breacher */
+	UFUNCTION(Server, Reliable)
+	void ServerUseRaidItem();
 
 	/** Server -> owner: a short message in the feed (e.g. "No Pistol Ammo") */
 	UFUNCTION(Client, Unreliable)

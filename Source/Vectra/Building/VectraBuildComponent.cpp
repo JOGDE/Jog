@@ -127,6 +127,9 @@ const TArray<EVectraPieceType>& UVectraBuildComponent::GetPieceOrder()
 		EVectraPieceType::Roof,
 		EVectraPieceType::Stairs,
 		EVectraPieceType::Door,
+		EVectraPieceType::DoubleDoor,
+		EVectraPieceType::GarageDoor,
+		EVectraPieceType::WindowBars,
 		EVectraPieceType::ToolCupboard,
 	};
 	return Order;
@@ -403,9 +406,10 @@ void UVectraBuildComponent::UpdateHammerPrompt()
 		return;
 	}
 
-	FString Line = FString::Printf(TEXT("%s (%s)  %d / %d HP"),
-		*VectraBuild::GetPieceName(Piece->PieceType).ToString(), *VectraBuild::GetGradeName(Piece->Grade).ToString(),
-		FMath::CeilToInt(Piece->Health), FMath::RoundToInt(Piece->GetMaxHealth()));
+	FString Line = FString::Printf(TEXT("%s (%s)  %d / %d HP  %s"),
+		*VectraBuild::GetPieceName(Piece->PieceType).ToString(), *VectraBuild::GetUpgradeLabel(Piece->PieceType, Piece->Grade),
+		FMath::CeilToInt(Piece->Health), FMath::RoundToInt(Piece->GetMaxHealth()),
+		VectraBuild::GetDamageStateName(VectraBuild::GetDamageState(Piece->Health, Piece->GetMaxHealth())));
 
 	bPromptError = false;
 
@@ -413,20 +417,20 @@ void UVectraBuildComponent::UpdateHammerPrompt()
 	{
 		Line += TEXT("\nCan't be upgraded");
 	}
-	else if (Piece->Grade == EVectraBuildGrade::Armored)
+	else if (VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade) == EVectraBuildGrade::Count)
 	{
 		Line += TEXT("\nFully upgraded");
 	}
 	else
 	{
-		const EVectraBuildGrade Next = static_cast<EVectraBuildGrade>(static_cast<uint8>(Piece->Grade) + 1);
+		const EVectraBuildGrade Next = VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade);
 		FName Item;
 		int32 Amount = 0;
 		VectraBuild::GetUpgradeCost(Piece->PieceType, Next, Item, Amount);
 		Amount = ScaleCost(Character, Amount);
 		bool bAffordable = false;
 		const FString Cost = CostText(Item, Amount, Character ? Character->GetInventory() : nullptr, bAffordable);
-		Line += FString::Printf(TEXT("\nLMB upgrade to %s  -  %s"), *VectraBuild::GetGradeName(Next).ToString(), *Cost);
+		Line += FString::Printf(TEXT("\nLMB upgrade to %s  -  %s"), *VectraBuild::GetUpgradeLabel(Piece->PieceType, Next), *Cost);
 		bPromptError = !bAffordable;
 	}
 
@@ -545,7 +549,8 @@ void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* P
 		return;
 	}
 
-	if (!VectraBuild::CanUpgrade(Piece->PieceType) || Piece->Grade == EVectraBuildGrade::Armored)
+	const EVectraBuildGrade Next = VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade);
+	if (Next == EVectraBuildGrade::Count)
 	{
 		return;
 	}
@@ -560,7 +565,6 @@ void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* P
 		return;
 	}
 
-	const EVectraBuildGrade Next = static_cast<EVectraBuildGrade>(static_cast<uint8>(Piece->Grade) + 1);
 	FName Item;
 	int32 Amount = 0;
 	VectraBuild::GetUpgradeCost(Piece->PieceType, Next, Item, Amount);
@@ -601,6 +605,13 @@ bool UVectraBuildComponent::ValidateDeployable(const FVectraDeployableInfo& Info
 	if (FVector::Dist(Location, Character->GetPawnViewLocation()) > 450.f)
 	{
 		OutError = FText::FromString(TEXT("Too far away"));
+		return false;
+	}
+
+	FString POIName;
+	if (UVectraBuildingSubsystem::IsInPOIBuildZone(World, Location, &POIName))
+	{
+		OutError = FText::FromString(FString::Printf(TEXT("Can't place here: %s is a no-build zone"), *POIName));
 		return false;
 	}
 

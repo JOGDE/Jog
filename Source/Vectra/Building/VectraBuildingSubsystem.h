@@ -62,6 +62,12 @@ public:
 	/** True if a tool cupboard nearby belongs to someone else (you, or a teammate, aren't on it) */
 	bool IsBuildingBlocked(const FVector& Location, const FString& PlayerId) const;
 
+	/** No-build zone around every outpost / POI: its radius plus this margin */
+	static constexpr float POIBuildMargin = 2000.f;
+
+	/** True inside an outpost's no-build zone. OutPOIName = which one */
+	static bool IsInPOIBuildZone(const UWorld* World, const FVector& Location, FString* OutPOIName = nullptr);
+
 	/** True if a tool cupboard nearby has you (or a teammate) on it */
 	bool HasBuildingPrivilege(const FVector& Location, const FString& PlayerId) const;
 

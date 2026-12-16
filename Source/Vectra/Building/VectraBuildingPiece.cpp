@@ -2,6 +2,7 @@
 
 #include "Building/VectraBuildingPiece.h"
 #include "Combat/VectraCharge.h"
+#include "Combat/VectraRaidTypes.h"
 #include "Building/VectraCollisionBoxes.h"
 #include "Crafting/VectraDeployable.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -83,6 +84,8 @@ void AVectraBuildingPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(AVectraBuildingPiece, bDoorOpen);
 	DOREPLIFETIME(AVectraBuildingPiece, AuthorizedPlayers);
 	DOREPLIFETIME(AVectraBuildingPiece, LockVisual);
+	DOREPLIFETIME(AVectraBuildingPiece, DamageState);
+	DOREPLIFETIME_CONDITION(AVectraBuildingPiece, RaidLog, COND_None);
 }
 
 void AVectraBuildingPiece::InitFromPlacement(const FVectraBuildPlacement& Placement, const FString& PlayerId)
@@ -94,7 +97,7 @@ void AVectraBuildingPiece::InitFromPlacement(const FVectraBuildPlacement& Placem
 	GridKey = Placement.Key;
 	GridRotation = Placement.Rotation;
 	PlacedBy = PlayerId;
-	Grade = EVectraBuildGrade::Twig;
+	Grade = VectraBuild::GetStartGrade(PieceType);
 	Health = GetMaxHealth();
 
 	if (PieceType == EVectraPieceType::ToolCupboard)
@@ -166,7 +169,7 @@ void AVectraBuildingPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type)
+void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen)
 {
 	if (!Target)
 	{
@@ -225,6 +228,50 @@ void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVe
 		Box(FVector(0.f, 0.f, 108.f), FVector(106.f, 8.f, 216.f));
 		break;
 
+	case EVectraPieceType::DoubleDoor:
+		// two 120 x 270 leaves filling a wall frame; open = both swung 90 degrees on their outer hinges
+		if (bOpen)
+		{
+			Box(FVector(-116.f, 60.f, 135.f), FVector(120.f, 8.f, 266.f), FRotator(0.f, 90.f, 0.f));
+			Box(FVector(116.f, 60.f, 135.f), FVector(120.f, 8.f, 266.f), FRotator(0.f, 90.f, 0.f));
+		}
+		else
+		{
+			Box(FVector(-60.f, 0.f, 135.f), FVector(119.f, 8.f, 266.f));
+			Box(FVector(60.f, 0.f, 135.f), FVector(119.f, 8.f, 266.f));
+			Box(FVector(-60.f, 0.f, 135.f), FVector(100.f, 12.f, 10.f));     // cross braces
+			Box(FVector(60.f, 0.f, 135.f), FVector(100.f, 12.f, 10.f));
+		}
+		break;
+
+	case EVectraPieceType::GarageDoor:
+		// a slatted shutter that rolls up into the beam
+		if (bOpen)
+		{
+			Box(FVector(0.f, 0.f, 255.f), FVector(238.f, 26.f, 26.f));
+		}
+		else
+		{
+			Box(FVector(0.f, 0.f, 135.f), FVector(238.f, 8.f, 266.f));
+			for (int32 i = 1; i < 6; ++i)
+			{
+				Box(FVector(0.f, 0.f, i * 45.f), FVector(238.f, 11.f, 3.f));
+			}
+		}
+		break;
+
+	case EVectraPieceType::WindowBars:
+		// five uprights and three rails over the 100 x 100 window
+		for (int32 i = -2; i <= 2; ++i)
+		{
+			Box(FVector(i * 20.f, 0.f, 160.f), FVector(4.f, 4.f, 100.f));
+		}
+		for (const float Z : { 115.f, 160.f, 205.f })
+		{
+			Box(FVector(0.f, 0.f, Z), FVector(100.f, 5.f, 4.f));
+		}
+		break;
+
 	case EVectraPieceType::ToolCupboard:
 		Box(FVector(0.f, 0.f, 90.f), FVector(60.f, 60.f, 180.f));
 		break;
@@ -270,7 +317,11 @@ void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVe
 
 void AVectraBuildingPiece::RebuildVisuals()
 {
-	if (PieceType == EVectraPieceType::Door)
+	if (PieceType == EVectraPieceType::DoubleDoor || PieceType == EVectraPieceType::GarageDoor)
+	{
+		BuildShape(Shape, PieceType, bDoorOpen);
+	}
+	else if (PieceType == EVectraPieceType::Door)
 	{
 		// doors use the hinged panel instead of the instanced shape
 		Shape->ClearInstances();
@@ -285,9 +336,19 @@ void AVectraBuildingPiece::RebuildVisuals()
 
 	VectraCollision::SyncBoxes(this, Shape, CollisionBoxes, TEXT("BlockAllDynamic"));
 
-	const FLinearColor Color = (PieceType == EVectraPieceType::Door) ? FLinearColor(0.35f, 0.22f, 0.10f)
-		: (PieceType == EVectraPieceType::ToolCupboard) ? FLinearColor(0.55f, 0.15f, 0.12f)
+	FLinearColor Color = (PieceType == EVectraPieceType::ToolCupboard) ? FLinearColor(0.55f, 0.15f, 0.12f)
 		: VectraBuild::GetGradeColor(Grade);
+
+	// damage looks (placeholder until Astra's cracked/broken meshes): Fractured darker, Critical darker and scorched
+	if (DamageState == 1)
+	{
+		Color = Color * 0.7f;
+	}
+	else if (DamageState >= 2)
+	{
+		Color = FLinearColor::LerpUsingHSV(Color * 0.45f, FLinearColor(0.25f, 0.08f, 0.03f), 0.35f);
+	}
+	Color.A = 1.f;
 
 	if (!ShapeMaterial)
 	{
@@ -321,6 +382,38 @@ void AVectraBuildingPiece::OnRep_Grade()
 	RebuildVisuals();
 }
 
+void AVectraBuildingPiece::OnRep_DamageState()
+{
+	RebuildVisuals();
+	BP_OnDamageStateChanged(DamageState);
+}
+
+void AVectraBuildingPiece::UpdateDamageState()
+{
+	const uint8 NewState = VectraBuild::GetDamageState(Health, GetMaxHealth());
+	if (NewState != DamageState)
+	{
+		DamageState = NewState;
+		OnRep_DamageState();
+		FlushNetDormancy();
+	}
+}
+
+void AVectraBuildingPiece::AddRaidLogEntry(const FString& Entry)
+{
+	if (!HasAuthority() || PieceType != EVectraPieceType::ToolCupboard)
+	{
+		return;
+	}
+
+	RaidLog.Insert(Entry, 0);
+	if (RaidLog.Num() > MaxRaidLog)
+	{
+		RaidLog.SetNum(MaxRaidLog);
+	}
+	FlushNetDormancy();
+}
+
 void AVectraBuildingPiece::OnRep_DoorOpen()
 {
 	ApplyDoorState();
@@ -328,12 +421,22 @@ void AVectraBuildingPiece::OnRep_DoorOpen()
 
 void AVectraBuildingPiece::ApplyDoorState()
 {
+	if (PieceType == EVectraPieceType::DoubleDoor || PieceType == EVectraPieceType::GarageDoor)
+	{
+		// these change shape (leaves swing out, the shutter rolls up)
+		if (HasActorBegunPlay())
+		{
+			BuildShape(Shape, PieceType, bDoorOpen);
+			VectraCollision::SyncBoxes(this, Shape, CollisionBoxes, TEXT("BlockAllDynamic"));
+		}
+		return;
+	}
 	DoorHinge->SetRelativeRotation(FRotator(0.f, bDoorOpen ? 95.f : 0.f, 0.f));
 }
 
 void AVectraBuildingPiece::SetDoorOpen(bool bOpen)
 {
-	if (HasAuthority() && PieceType == EVectraPieceType::Door)
+	if (HasAuthority() && VectraBuild::IsDoorType(PieceType))
 	{
 		bDoorOpen = bOpen;
 		ApplyDoorState();
@@ -343,6 +446,13 @@ void AVectraBuildingPiece::SetDoorOpen(bool bOpen)
 
 void AVectraBuildingPiece::OnRep_LockVisual()
 {
+	// double and garage doors: the lock sits on the middle of the opening
+	if (PieceType == EVectraPieceType::DoubleDoor || PieceType == EVectraPieceType::GarageDoor)
+	{
+		VectraLocks::UpdateLockMesh(this, RootComponent, LockMesh, FVector(0.f, 0.f, PieceType == EVectraPieceType::GarageDoor ? 60.f : 120.f), LockVisual);
+		return;
+	}
+
 	// the lock sits on the door panel, by the handle, on both faces
 	if (PieceType == EVectraPieceType::Door)
 	{
@@ -365,7 +475,7 @@ void AVectraBuildingPiece::OnLockChanged()
 
 bool AVectraBuildingPiece::CanAttachLock(const AShooterCharacter* User, FString& OutReason) const
 {
-	if (PieceType != EVectraPieceType::Door)
+	if (!VectraBuild::IsDoorType(PieceType))
 	{
 		OutReason = TEXT("Locks go on doors and boxes");
 		return false;
@@ -393,6 +503,10 @@ void AVectraBuildingPiece::ApplyDecay(float Amount)
 	{
 		Destroy();
 	}
+	else
+	{
+		UpdateDamageState();
+	}
 }
 
 void AVectraBuildingPiece::SetHealthDirect(float NewHealth)
@@ -400,6 +514,7 @@ void AVectraBuildingPiece::SetHealthDirect(float NewHealth)
 	if (HasAuthority())
 	{
 		Health = FMath::Clamp(NewHealth, 1.f, GetMaxHealth());
+		UpdateDamageState();
 		FlushNetDormancy();
 	}
 }
@@ -422,6 +537,7 @@ void AVectraBuildingPiece::UpgradeTo(EVectraBuildGrade NewGrade)
 
 	Grade = NewGrade;
 	Health = GetMaxHealth();
+	DamageState = 0;
 	RebuildVisuals();
 	FlushNetDormancy();
 }
@@ -446,9 +562,14 @@ void AVectraBuildingPiece::SetAuthorized(const FString& PlayerId, bool bAuthoriz
 
 FText AVectraBuildingPiece::GetInteractPrompt() const
 {
-	if (PieceType == EVectraPieceType::Door)
+	if (VectraBuild::IsDoorType(PieceType))
 	{
-		FString Text = bDoorOpen ? TEXT("[E] Close Door") : TEXT("[E] Open Door");
+		FString DoorName = VectraBuild::GetPieceName(PieceType).ToString();
+		if (PieceType == EVectraPieceType::Door)
+		{
+			DoorName = (Grade >= EVectraBuildGrade::Metal) ? VectraBuild::GetUpgradeLabel(PieceType, Grade) : FString(TEXT("Wooden Door"));
+		}
+		FString Text = FString::Printf(TEXT("[E] %s %s"), bDoorOpen ? TEXT("Close") : TEXT("Open"), *DoorName);
 		switch (LockVisual)
 		{
 		case 1: Text += TEXT("  (key lock)  [L] lock menu"); break;
@@ -477,7 +598,7 @@ void AVectraBuildingPiece::OnInteract(AShooterCharacter* User)
 	UVectraBuildingSubsystem* Subsystem = GetWorld()->GetSubsystem<UVectraBuildingSubsystem>();
 	const FString PlayerId = UVectraBuildingSubsystem::GetPlayerId(User);
 
-	if (PieceType == EVectraPieceType::Door)
+	if (VectraBuild::IsDoorType(PieceType))
 	{
 		// Rust-style: an unlocked door opens for anyone, a locked one only for whoever the lock lets in
 		if (!VectraLocks::CanPass(Lock, User))
@@ -493,9 +614,7 @@ void AVectraBuildingPiece::OnInteract(AShooterCharacter* User)
 			return;
 		}
 
-		bDoorOpen = !bDoorOpen;
-		ApplyDoorState();
-		FlushNetDormancy();
+		SetDoorOpen(!bDoorOpen);
 	}
 	else if (PieceType == EVectraPieceType::ToolCupboard)
 	{
@@ -538,9 +657,19 @@ float AVectraBuildingPiece::TakeDamage(float Damage, struct FDamageEvent const& 
 	Health -= Applied;
 	FlushNetDormancy();
 
+	// raid feedback: damage look, the cupboard's Core Registry log, Resonance alarms
+	if (Applied > 0.f)
+	{
+		VectraRaid::OnPieceDamaged(this, Applied, EventInstigator, DamageCauser, Health <= 0.f);
+	}
+
 	if (Health <= 0.f)
 	{
 		Destroy();
+	}
+	else
+	{
+		UpdateDamageState();
 	}
 
 	return Applied;

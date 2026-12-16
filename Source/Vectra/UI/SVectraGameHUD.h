@@ -58,6 +58,9 @@ private:
 	/** Pick one of the five characters (centre) */
 	TSharedRef<SWidget> MakeHeroSelect();
 
+	/** Workbench tech tree (E on a workbench): one column per branch, learn in order */
+	TSharedRef<SWidget> MakeTechTree();
+
 	/** Esc: resume / leave server / quit (centre) */
 	TSharedRef<SWidget> MakePauseMenu();
 

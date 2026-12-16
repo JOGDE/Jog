@@ -1,6 +1,7 @@
 // Vectra - item definitions and item stacks
 
 #include "Inventory/VectraItemTypes.h"
+#include "Combat/VectraRaidTypes.h"
 
 namespace VectraItems
 {
@@ -131,7 +132,14 @@ namespace VectraItems
 			MakeItem(TEXT("cactus_flesh"),    TEXT("Cactus Flesh"),     20,   FLinearColor(0.35f, 0.60f, 0.30f)),
 		};
 
-		return Items;
+		// the raid and base defense set lives in its own file (Combat/VectraRaidTypes.cpp)
+		static const TArray<FVectraItemDef> AllItems = []()
+		{
+			TArray<FVectraItemDef> Out = Items;
+			VectraRaid::AppendItems(Out);
+			return Out;
+		}();
+		return AllItems;
 	}
 
 	const FVectraItemDef* Find(FName Id)

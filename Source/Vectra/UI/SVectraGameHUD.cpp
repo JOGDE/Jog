@@ -8,6 +8,7 @@
 #include "Crafting/VectraCraftingComponent.h"
 #include "Crafting/VectraCraftingTypes.h"
 #include "Crafting/VectraFurnace.h"
+#include "Crafting/VectraArcShredder.h"
 #include "Crafting/VectraSleepingBag.h"
 #include "Survival/VectraSurvivalComponent.h"
 #include "Combat/VectraAbilityComponent.h"
@@ -37,6 +38,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Defense/VectraAutoSentry.h"
 
 namespace VectraHUD
 {
@@ -382,12 +384,14 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 							SNew(SButton)
 							.Visibility_Lambda([this]()
 							{
-								return (Character.IsValid() && Cast<AVectraFurnace>(Character->GetLootingContainer())) ? EVisibility::Visible : EVisibility::Collapsed;
+								return (Character.IsValid() && (Cast<AVectraFurnace>(Character->GetLootingContainer()) || Cast<AVectraArcShredder>(Character->GetLootingContainer()))) ? EVisibility::Visible : EVisibility::Collapsed;
 							})
 							.ButtonColorAndOpacity_Lambda([this]()
 							{
 								const AVectraFurnace* Furnace = Character.IsValid() ? Cast<AVectraFurnace>(Character->GetLootingContainer()) : nullptr;
-								return FSlateColor((Furnace && Furnace->IsSwitchedOn()) ? FLinearColor(0.7f, 0.25f, 0.1f) : FLinearColor(0.25f, 0.45f, 0.25f));
+								const AVectraArcShredder* Shredder = Character.IsValid() ? Cast<AVectraArcShredder>(Character->GetLootingContainer()) : nullptr;
+								const bool bOn = (Furnace && Furnace->IsSwitchedOn()) || (Shredder && Shredder->IsSwitchedOn());
+								return FSlateColor(bOn ? FLinearColor(0.7f, 0.25f, 0.1f) : FLinearColor(0.25f, 0.45f, 0.25f));
 							})
 							.OnClicked_Lambda([this]()
 							{
@@ -403,7 +407,9 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 								.Text_Lambda([this]()
 								{
 									const AVectraFurnace* Furnace = Character.IsValid() ? Cast<AVectraFurnace>(Character->GetLootingContainer()) : nullptr;
-									return FText::FromString((Furnace && Furnace->IsSwitchedOn()) ? TEXT("  Turn Off  ") : TEXT("  Turn On  "));
+									const AVectraArcShredder* Shredder = Character.IsValid() ? Cast<AVectraArcShredder>(Character->GetLootingContainer()) : nullptr;
+									const bool bOn = (Furnace && Furnace->IsSwitchedOn()) || (Shredder && Shredder->IsSwitchedOn());
+									return FText::FromString(bOn ? TEXT("  Turn Off  ") : TEXT("  Turn On  "));
 								})
 							]
 						]
@@ -435,6 +441,57 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 									SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Clear everyone  ")))
 								]
 							]
+						]
+						// tool cupboard: Core Registry raid log
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 10.f, 0.f, 0.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Regular", 10))
+							.ColorAndOpacity(FLinearColor(0.55f, 1.f, 0.6f))
+							.WrapTextAt(420.f)
+							.Visibility_Lambda([this]()
+							{
+								return (Character.IsValid() && Cast<AVectraBuildingPiece>(Character->GetLootingActor())) ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.Text_Lambda([this]()
+							{
+								const AVectraBuildingPiece* Cupboard = Character.IsValid() ? Cast<AVectraBuildingPiece>(Character->GetLootingActor()) : nullptr;
+								if (!Cupboard)
+								{
+									return FText::GetEmpty();
+								}
+								FString Text = TEXT("CORE REGISTRY  -  raid log");
+								if (Cupboard->RaidLog.Num() == 0)
+								{
+									Text += TEXT("\nNo damage recorded");
+								}
+								for (const FString& Line : Cupboard->RaidLog)
+								{
+									Text += TEXT("\n") + Line;
+								}
+								return FText::FromString(Text);
+							})
+						]
+						// auto-sentry / shotgun trap: what goes where
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 8.f, 0.f, 0.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Regular", 10))
+							.ColorAndOpacity(FLinearColor(0.8f, 0.85f, 1.f))
+							.WrapTextAt(420.f)
+							.Visibility_Lambda([this]()
+							{
+								return (Character.IsValid() && Cast<AVectraAutoSentry>(Character->GetLootingActor())) ? EVisibility::Visible : EVisibility::Collapsed;
+							})
+							.Text_Lambda([this]()
+							{
+								const AVectraAutoSentry* Sentry = Character.IsValid() ? Cast<AVectraAutoSentry>(Character->GetLootingActor()) : nullptr;
+								return Sentry ? FText::FromString(Sentry->GetLoadoutHelp()) : FText::GetEmpty();
+							})
 						]
 					]
 
@@ -469,7 +526,7 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 								}
 								const FText Queue = Craft->GetQueueText();
 								const int32 Bench = Craft->GetNearbyWorkbenchLevel();
-								const FString BenchText = Bench > 0 ? FString::Printf(TEXT("Workbench Level %d nearby"), Bench) : FString(TEXT("No workbench nearby"));
+								const FString BenchText = Bench > 0 ? FString::Printf(TEXT("%s nearby"), *VectraCrafting::GetBenchName(Bench)) : FString(TEXT("No workbench nearby"));
 								return FText::FromString(Queue.IsEmpty() ? BenchText : Queue.ToString() + TEXT("\n") + BenchText);
 							})
 						]
@@ -567,6 +624,14 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 		.VAlign(VAlign_Center)
 		[
 			MakeHeroSelect()
+		]
+
+		// ---------- workbench tech tree ----------
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		[
+			MakeTechTree()
 		]
 
 		// ---------- death screen ----------
@@ -1270,6 +1335,155 @@ TSharedRef<SWidget> SVectraGameHUD::MakeHeroSelect()
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				Row
+			]
+		];
+}
+
+TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	const TArray<FVectraRecipe>& Recipes = VectraCrafting::GetRecipes();
+
+	auto Crafting = [Weak]() -> UVectraCraftingComponent*
+	{
+		return Weak.IsValid() ? Weak->GetCraftingComponent() : nullptr;
+	};
+
+	TSharedRef<SVerticalBox> Trees = SNew(SVerticalBox);
+	for (int32 Level = 1; Level <= 3; ++Level)
+	{
+		TArray<TPair<FString, TArray<int32>>> Branches;
+		VectraCrafting::GetTechTree(Level, Branches);
+
+		TSharedRef<SHorizontalBox> TreeColumns = SNew(SHorizontalBox);
+		for (const TPair<FString, TArray<int32>>& Branch : Branches)
+		{
+			TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
+			Column->AddSlot().AutoHeight().Padding(FMargin(2.f, 0.f, 2.f, 6.f))
+			[
+				SNew(STextBlock).Font(Font("Bold", 13)).Text(FText::FromString(Branch.Key.ToUpper()))
+			];
+
+			for (const int32 Index : Branch.Value)
+			{
+				const FVectraRecipe& Node = Recipes[Index];
+				const FString NodeName = VectraItems::GetDisplayName(Node.Output).ToString();
+				const int32 Needed = VectraCrafting::GetPrerequisite(Index);
+				const int32 Price = Node.BlueprintScrap;
+
+				// 0 learned, 1 can learn now, 2 next but can't afford, 3 locked behind the one before
+				auto State = [Crafting, Weak, Index, Needed, Price]() -> int32
+				{
+					const UVectraCraftingComponent* Craft = Crafting();
+					if (!Craft)
+					{
+						return 3;
+					}
+					if (Craft->IsKnown(Index))
+					{
+						return 0;
+					}
+					if (Needed != INDEX_NONE && !Craft->IsKnown(Needed))
+					{
+						return 3;
+					}
+					const int32 Have = (Weak.IsValid() && Weak->GetInventory()) ? Weak->GetInventory()->CountItem(TEXT("scrap")) : 0;
+					return Have >= Price ? 1 : 2;
+				};
+
+				const FString NeededName = Needed != INDEX_NONE ? VectraItems::GetDisplayName(Recipes[Needed].Output).ToString() : FString();
+				Column->AddSlot().AutoHeight().Padding(FMargin(2.f))
+				[
+					SNew(SBox)
+					.WidthOverride(170.f)
+					[
+						SNew(SButton)
+						.ButtonColorAndOpacity_Lambda([State]()
+						{
+							switch (State())
+							{
+							case 0:  return FSlateColor(FLinearColor(0.20f, 0.50f, 0.22f));
+							case 1:  return FSlateColor(FLinearColor(0.75f, 0.55f, 0.12f));
+							case 2:  return FSlateColor(FLinearColor(0.40f, 0.32f, 0.12f));
+							default: return FSlateColor(FLinearColor(0.18f, 0.18f, 0.18f));
+							}
+						})
+						.OnClicked_Lambda([Crafting, Index, State]()
+						{
+							if (UVectraCraftingComponent* Craft = Crafting())
+							{
+								if (State() == 1)
+								{
+									Craft->RequestCraft(Index);   // unknown blueprint = learn it
+								}
+							}
+							return FReply::Handled();
+						})
+						[
+							SNew(STextBlock)
+							.Font(Font("Regular", 10))
+							.AutoWrapText(true)
+							.Text_Lambda([State, NodeName, NeededName, Price]()
+							{
+								switch (State())
+								{
+								case 0:  return FText::FromString(FString::Printf(TEXT("%s\nLearned"), *NodeName));
+								case 1:  return FText::FromString(FString::Printf(TEXT("%s\nLearn: %d Flux-Core"), *NodeName, Price));
+								case 2:  return FText::FromString(FString::Printf(TEXT("%s\nNeeds %d Flux-Core"), *NodeName, Price));
+								default: return FText::FromString(FString::Printf(TEXT("%s\nAfter %s"), *NodeName, *NeededName));
+								}
+							})
+						]
+					]
+				];
+			}
+
+			TreeColumns->AddSlot().AutoWidth().Padding(FMargin(4.f, 0.f))
+			[
+				Column
+			];
+		}
+
+		Trees->AddSlot().AutoHeight()
+		[
+			SNew(SBox)
+			.Visibility_Lambda([Weak, Level]() { return (Weak.IsValid() && Weak->GetTechTreeLevel() == Level) ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				TreeColumns
+			]
+		];
+	}
+
+	return SNew(SBorder)
+		.Visibility_Lambda([Weak]() { return (Weak.IsValid() && Weak->GetTechTreeLevel() > 0 && !Weak->IsDead()) ? EVisibility::Visible : EVisibility::Collapsed; })
+		.BorderImage(WhiteBrush())
+		.BorderBackgroundColor(PanelColor)
+		.Padding(FMargin(16.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(4.f, 0.f, 0.f, 4.f))
+			[
+				SNew(STextBlock)
+				.Font(Font("Bold", 16))
+				.Text_Lambda([Weak]()
+				{
+					const int32 Have = (Weak.IsValid() && Weak->GetInventory()) ? Weak->GetInventory()->CountItem(TEXT("scrap")) : 0;
+					return FText::FromString(FString::Printf(TEXT("%s TECH TREE   -   %d Flux-Core   -   E or Tab to close"),
+						*VectraCrafting::GetBenchName(Weak.IsValid() ? Weak->GetTechTreeLevel() : 1).ToUpper(), Have));
+				})
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(4.f, 0.f, 0.f, 10.f))
+			[
+				SNew(STextBlock)
+				.Font(Font("Regular", 11))
+				.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
+				.Text(FText::FromString(TEXT("Each column is a branch: learn from the top down, in whichever branch you want first. Gold = ready to learn, green = learned, grey = learn the one above first.")))
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				Trees
 			]
 		];
 }

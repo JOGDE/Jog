@@ -237,10 +237,18 @@ int32 SVectraMapPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	const UWorld* World = Character->GetWorld();
 	const int32 IconLayer = LayerId + 4;
 
-	// outposts
+	// outposts, with their no-build zone as a red ring
 	for (TActorIterator<AVectraPOIMarker> It(World); It; ++It)
 	{
 		const FVector2f P = WorldToMap(Rect, It->GetActorLocation());
+		const float ZoneRadius = float((It->GetRadiusCm() + UVectraBuildingSubsystem::POIBuildMargin) / WorldExtent) * RectSize.X;
+		TArray<FVector2f> Ring;
+		for (int32 Seg = 0; Seg <= 32; ++Seg)
+		{
+			const float A = float(Seg) / 32.f * 2.f * PI;
+			Ring.Add(P + FVector2f(FMath::Cos(A), FMath::Sin(A)) * ZoneRadius);
+		}
+		FSlateDrawElement::MakeLines(OutDrawElements, GridLayer, AllottedGeometry.ToPaintGeometry(), Ring, ESlateDrawEffect::None, FLinearColor(1.f, 0.2f, 0.15f, 0.85f), true, 1.5f);
 		DrawBox(IconLayer, P - FVector2f(4.f, 4.f), FVector2f(8.f, 8.f), FLinearColor(0.95f, 0.95f, 0.95f, 0.9f), WhiteBrush());
 		DrawLabel(IconLayer, It->POIName, SmallFont, P + FVector2f(0.f, 6.f), FLinearColor(1.f, 1.f, 1.f, 0.9f));
 	}
@@ -285,7 +293,7 @@ int32 SVectraMapPanel::OnPaint(const FPaintArgs& Args, const FGeometry& Allotted
 	}
 
 	// help line
-	DrawLabel(IconLayer, TEXT("Left click: ping    Right click: mark your base    Click a ping: remove it    M: close"), LabelFont,
+	DrawLabel(IconLayer, TEXT("Left click: ping    Right click: mark your base    Click a ping: remove it    Red rings: no-build zones    M: close"), LabelFont,
 		FVector2f(W * 0.5f, Rect.Max.Y + 10.f), FLinearColor(1.f, 1.f, 1.f, 0.85f));
 
 	return IconLayer + 2;

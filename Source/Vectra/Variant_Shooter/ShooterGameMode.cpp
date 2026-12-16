@@ -13,6 +13,7 @@
 #include "World/VectraPOIMarker.h"
 #include "Gathering/VectraResourceSubsystem.h"
 #include "EngineUtils.h"
+#include "Crafting/VectraArcShredder.h"
 #include "ShooterCharacter.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Menu/VectraServerBrowserSubsystem.h"
@@ -46,6 +47,9 @@ void AShooterGameMode::BeginPlay()
 			}
 		}
 	}
+
+	// an Arc-Shredder at every outpost (only there: it can't be crafted or placed)
+	AVectraArcShredder::SpawnAtOutposts(GetWorld());
 
 	// give the navmesh a moment to be ready, then scatter the loot
 	GetWorldTimerManager().SetTimer(InitialLootTimer, this, &AShooterGameMode::SpawnInitialLoot, 1.0f, false);

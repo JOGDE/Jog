@@ -3,6 +3,8 @@
 
 #include "ShooterCharacter.h"
 #include "Combat/VectraCharge.h"
+#include "Combat/VectraRaidTypes.h"
+#include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
 #include "ShooterWeapon.h"
@@ -42,6 +44,7 @@
 #include "Menu/VectraProfileSubsystem.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Combat/VectraReconDrone.h"
+#include "Crafting/VectraArcShredder.h"
 #include "Combat/VectraGunTypes.h"
 #include "Combat/VectraHeroTypes.h"
 #include "Building/VectraLock.h"
@@ -341,6 +344,7 @@ void AShooterCharacter::OnRep_CurrentHP()
 		}
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		CloseLockPanel();
 		bRespawnRequested = false;
 
@@ -448,6 +452,12 @@ void AShooterCharacter::DoStartFiring()
 
 	// breach and shaped charges: stick it where we're looking
 	if (AVectraCharge::HandlePrimary(this))
+	{
+		return;
+	}
+
+	// thrown explosives and the rocket launcher
+	if (VectraRaid::HandlePrimary(this))
 	{
 		return;
 	}
@@ -821,6 +831,7 @@ void AShooterCharacter::Die()
 	{
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		CloseLockPanel();
 		bRespawnRequested = false;
 	}
@@ -1084,6 +1095,13 @@ void AShooterCharacter::DoInteract()
 		return;
 	}
 
+	// E again closes the workbench tech tree
+	if (TechTreeLevel > 0)
+	{
+		CloseTechTree();
+		return;
+	}
+
 	// E while looting closes the container
 	if (bInventoryOpen && LootingContainer)
 	{
@@ -1119,11 +1137,12 @@ void AShooterCharacter::DoToggleInventory()
 	}
 
 	// Tab also closes the keypad, the character select and the map
-	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen)
+	if (LockPanelTarget.IsValid() || bHeroSelectOpen || bMapOpen || TechTreeLevel > 0)
 	{
 		CloseLockPanel();
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 		RefreshMouseMode();
 		return;
 	}
@@ -1296,6 +1315,13 @@ void AShooterCharacter::ServerTransferSlot_Implementation(UVectraInventoryCompon
 {
 	if (IsDead() || From == To || !CanAccessInventory(From) || !CanAccessInventory(To))
 	{
+		return;
+	}
+
+	// the auto-sentry only takes a gun and that gun's ammo
+	if (AVectraAutoSentry* Sentry = Cast<AVectraAutoSentry>(To->GetOwner()))
+	{
+		Sentry->AcceptFrom(this, From, Index);
 		return;
 	}
 
@@ -1704,6 +1730,32 @@ void AShooterCharacter::OnWeaponEmpty(AShooterWeapon* Weapon)
 	}
 }
 
+void AShooterCharacter::ClientSetRooted_Implementation(float Seconds)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!MoveComp || HasAuthority())
+	{
+		return;
+	}
+
+	MoveComp->StopMovementImmediately();
+	MoveComp->DisableMovement();
+	TWeakObjectPtr<UCharacterMovementComponent> WeakMove = MoveComp;
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [WeakMove]()
+	{
+		if (WeakMove.IsValid() && WeakMove->MovementMode == MOVE_None)
+		{
+			WeakMove->SetMovementMode(MOVE_Walking);
+		}
+	}), Seconds, false);
+}
+
+void AShooterCharacter::ServerUseRaidItem_Implementation()
+{
+	VectraRaid::ServerUse(this);
+}
+
 void AShooterCharacter::ServerPlaceCharge_Implementation()
 {
 	AVectraCharge::ServerPlace(this);
@@ -1745,6 +1797,34 @@ FText AShooterCharacter::GetAmmoText() const
 void AShooterCharacter::VectraGiveResources()
 {
 	ServerGiveResources();
+}
+
+void AShooterCharacter::VectraGiveRaidKit()
+{
+	ServerGiveRaidKit();
+}
+
+void AShooterCharacter::ServerGiveRaidKit_Implementation()
+{
+	if (!Inventory)
+	{
+		return;
+	}
+
+	// everything from the raid update, for testing (drop what you don't need: the backpack is 36 slots)
+	static const TCHAR* Kit[][2] = {
+		{ TEXT("slag_flask"), TEXT("5") }, { TEXT("blast_pack"), TEXT("5") }, { TEXT("pyre_shaft"), TEXT("6") },
+		{ TEXT("apex_launcher"), TEXT("1") }, { TEXT("apex_rocket"), TEXT("3") },
+		{ TEXT("slab_wall"), TEXT("3") }, { TEXT("siege_gate"), TEXT("1") },
+		{ TEXT("spike_mat"), TEXT("2") }, { TEXT("jaw_snare"), TEXT("2") }, { TEXT("shock_cap_mine"), TEXT("2") },
+		{ TEXT("trip_trigger"), TEXT("1") }, { TEXT("sentinel_sentry"), TEXT("1") }, { TEXT("resonance_alarm"), TEXT("1") },
+		{ TEXT("phantom_cache"), TEXT("1") }, { TEXT("smg"), TEXT("1") }, { TEXT("pistol_ammo"), TEXT("128") },
+		{ TEXT("shotgun_shells"), TEXT("32") }, { TEXT("metal_fragments"), TEXT("1000") }, { TEXT("hq_metal"), TEXT("100") },
+	};
+	for (const auto& Row : Kit)
+	{
+		Inventory->AddItem(FName(Row[0]), FCString::Atoi(Row[1]));
+	}
 }
 
 void AShooterCharacter::VectraCargoEvent()
@@ -1910,6 +1990,21 @@ void AShooterCharacter::DropItemAtFeet(FName ItemId, int32 Amount)
 
 void AShooterCharacter::ServerToggleFurnace_Implementation()
 {
+	// the same button runs the Arc-Shredder
+	if (AVectraArcShredder* Shredder = Cast<AVectraArcShredder>(LootingContainer))
+	{
+		if (IsDead())
+		{
+			return;
+		}
+		const bool bTurnOn = !Shredder->IsSwitchedOn();
+		if (!Shredder->SetSwitchedOn(bTurnOn) && bTurnOn)
+		{
+			ClientNotice(TEXT("Put guns, armor, tools or components in the top row first"));
+		}
+		return;
+	}
+
 	AVectraFurnace* Furnace = Cast<AVectraFurnace>(LootingContainer);
 	if (!Furnace || IsDead())
 	{
@@ -2022,6 +2117,7 @@ void AShooterCharacter::OnRep_Downed()
 		CloseLockPanel();
 		bHeroSelectOpen = false;
 		bMapOpen = false;
+		TechTreeLevel = 0;
 	}
 }
 
@@ -2340,6 +2436,7 @@ void AShooterCharacter::OpenLockPanel(AActor* Target, bool bSetCode)
 	}
 	bHeroSelectOpen = false;
 	bMapOpen = false;
+	TechTreeLevel = 0;
 	DoStopFiring();
 
 	LockPanelTarget = Target;
@@ -2617,6 +2714,7 @@ void AShooterCharacter::SetHeroSelectOpen(bool bOpen)
 	if (bOpen)
 	{
 		bMapOpen = false;
+		TechTreeLevel = 0;
 	}
 	RefreshMouseMode();
 }
@@ -2630,6 +2728,30 @@ void AShooterCharacter::DoMap()
 	SetMapOpen(!bMapOpen);
 }
 
+void AShooterCharacter::ClientOpenTechTree_Implementation(int32 BenchLevel)
+{
+	if (IsDead() || bPilotingDrone)
+	{
+		return;
+	}
+	if (bInventoryOpen)
+	{
+		SetInventoryOpen(false);
+	}
+	CloseLockPanel();
+	bHeroSelectOpen = false;
+	bMapOpen = false;
+	DoStopFiring();
+	TechTreeLevel = FMath::Clamp(BenchLevel, 1, 3);
+	RefreshMouseMode();
+}
+
+void AShooterCharacter::CloseTechTree()
+{
+	TechTreeLevel = 0;
+	RefreshMouseMode();
+}
+
 void AShooterCharacter::SetMapOpen(bool bOpen)
 {
 	if (bOpen)
@@ -2640,6 +2762,7 @@ void AShooterCharacter::SetMapOpen(bool bOpen)
 		}
 		CloseLockPanel();
 		bHeroSelectOpen = false;
+		TechTreeLevel = 0;
 		DoStopFiring();
 	}
 	bMapOpen = bOpen;
@@ -2747,7 +2870,7 @@ void AShooterCharacter::GetActiveMarkers(TArray<TPair<FVector, uint8>>& Out) con
 
 bool AShooterCharacter::IsAnyWindowOpen() const
 {
-	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || bPauseMenuOpen || LockPanelTarget.IsValid())
+	if (bInventoryOpen || bHeroSelectOpen || bMapOpen || bPauseMenuOpen || LockPanelTarget.IsValid() || TechTreeLevel > 0)
 	{
 		return true;
 	}
@@ -2878,6 +3001,7 @@ void AShooterCharacter::SetPilotedDrone(AVectraReconDrone* Drone)
 			CloseLockPanel();
 			bHeroSelectOpen = false;
 			bMapOpen = false;
+			TechTreeLevel = 0;
 		}
 		if (HasAuthority())
 		{
