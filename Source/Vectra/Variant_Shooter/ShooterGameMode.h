@@ -57,9 +57,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, ClampMax=200))
 	int32 MilitaryCrateCount = 4;
 
-	/** Seconds after a crate is emptied before a new one appears somewhere else */
-	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=0, Units="s"))
-	float LootRespawnDelay = 90.f;
+	// respawn timers live in DefaultGame.ini [/Script/Vectra.VectraRespawnSettings] (World/VectraRespawnRules.h)
 
 	/** Crates spawn on the navmesh within this distance of the player starts */
 	UPROPERTY(EditAnywhere, Category="Vectra|Loot", meta=(ClampMin=500, Units="cm"))
@@ -90,17 +88,21 @@ protected:
 	/** Outposts on this map (empty on the old test level) */
 	TArray<TWeakObjectPtr<AVectraPOIMarker>> POIs;
 
-	/** Spawns one crate of the given type at a random spot. Returns true on success */
-	bool SpawnLootCrate(EVectraContainerType Type);
+	/** Spawns one crate of the given type at a random spot. Returns true on success.
+	 *  bRespawn: keep away from players and bases (VectraRespawn::IsSpotAllowed) */
+	bool SpawnLootCrate(EVectraContainerType Type, bool bRespawn = false);
 
 	/** Spawns one crate around an outpost, or anywhere in the wild when Home is null */
-	bool SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home);
+	bool SpawnLootCrateNear(EVectraContainerType Type, AVectraPOIMarker* Home, bool bRespawn = false);
+
+	/** Timer callback: brings a looted crate back, or tries again later if players are in the way */
+	void RespawnCrate(EVectraContainerType Type, bool bHadHome, TWeakObjectPtr<AVectraPOIMarker> Home);
 
 	/** Spawns a crate of the given type at a ground point */
 	AVectraLootContainer* SpawnCrateAt(EVectraContainerType Type, const FVector& GroundPoint);
 
 	/** Respawn delay for a container type (better loot takes longer to come back) */
-	float GetRespawnDelay(EVectraContainerType Type) const;
+	float GetRespawnDelay(EVectraContainerType Type, bool bAtOutpost) const;
 
 	/** Server events (cargo airship...). Spawned at BeginPlay */
 	UPROPERTY(EditAnywhere, Category="Vectra|Events")

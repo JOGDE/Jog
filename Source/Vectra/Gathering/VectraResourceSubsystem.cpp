@@ -5,6 +5,7 @@
 #include "World/VectraPOIMarker.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Inventory/VectraLootContainer.h"
+#include "World/VectraRespawnRules.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "TimerManager.h"
@@ -146,7 +147,7 @@ void UVectraResourceSubsystem::SpawnInitialNodes()
 	UE_LOG(LogVectraResources, Log, TEXT("Spawned %d of %d resource nodes"), Spawned, Wanted);
 }
 
-bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome)
+bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome, bool bRespawn, const FVector& Near, float NearRadius)
 {
 	UWorld* World = GetWorld();
 	const TArray<int32>* Cells = BiomeCells.Find(Biome);
@@ -160,9 +161,25 @@ bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome)
 
 	for (int32 Attempt = 0; Attempt < 20; ++Attempt)
 	{
-		const int32 Cell = (*Cells)[FMath::RandRange(0, Cells->Num() - 1)];
-		const float X = GridMin.X + (Cell % GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
-		const float Y = GridMin.Y + (Cell / GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
+		float X, Y;
+		if (NearRadius > 0.f)
+		{
+			// a spot near the old one, still in the same biome
+			const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+			const float Dist = NearRadius * FMath::Sqrt(FMath::FRand());
+			X = Near.X + FMath::Cos(Angle) * Dist;
+			Y = Near.Y + FMath::Sin(Angle) * Dist;
+			if (GetBiomeAt(FVector(X, Y, 0.f)) != Biome)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			const int32 Cell = (*Cells)[FMath::RandRange(0, Cells->Num() - 1)];
+			X = GridMin.X + (Cell % GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
+			Y = GridMin.Y + (Cell / GridSize) * NodeCellSize + FMath::FRandRange(-0.5f, 0.5f) * NodeCellSize;
+		}
 
 		// spacing
 		const FIntPoint Key(FMath::FloorToInt(X / SpacingCell), FMath::FloorToInt(Y / SpacingCell));
@@ -202,6 +219,12 @@ bool UVectraResourceSubsystem::SpawnNode(EVectraNodeType Type, TCHAR Biome)
 
 		// above the beach and not on the steepest slopes (ore can sit on steeper ground)
 		if (Hit.ImpactPoint.Z < 250.f || Hit.ImpactNormal.Z < (bOre ? 0.70f : 0.80f))
+		{
+			continue;
+		}
+
+		// regrowth never pops in next to or in view of a player, or inside a base
+		if (bRespawn && !VectraRespawn::IsSpotAllowed(World, Hit.ImpactPoint))
 		{
 			continue;
 		}
@@ -250,10 +273,10 @@ void UVectraResourceSubsystem::OnNodeDestroyed(AActor* DestroyedActor)
 	const FVector L = DestroyedActor->GetActorLocation();
 	Occupied.Remove(FIntPoint(FMath::FloorToInt(L.X / SpacingCell), FMath::FloorToInt(L.Y / SpacingCell)));
 
-	ScheduleRespawn(Info.Key, Info.Value);
+	ScheduleRespawn(Info.Key, Info.Value, L, UVectraRespawnSettings::Get().GetNodeSeconds());
 }
 
-void UVectraResourceSubsystem::ScheduleRespawn(EVectraNodeType Type, TCHAR Biome)
+void UVectraResourceSubsystem::ScheduleRespawn(EVectraNodeType Type, TCHAR Biome, const FVector& OldLocation, float Delay)
 {
 	UWorld* World = GetWorld();
 	if (!World)
@@ -262,12 +285,34 @@ void UVectraResourceSubsystem::ScheduleRespawn(EVectraNodeType Type, TCHAR Biome
 	}
 
 	FTimerHandle Handle;
-	TWeakObjectPtr<UVectraResourceSubsystem> WeakThis(this);
-	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([WeakThis, Type, Biome]()
+	World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateUObject(this, &UVectraResourceSubsystem::Regrow, Type, Biome, OldLocation),
+		FMath::Max(Delay, 1.f), false);
+}
+
+void UVectraResourceSubsystem::Regrow(EVectraNodeType Type, TCHAR Biome, FVector OldLocation)
+{
+	UWorld* World = GetWorld();
+	if (!World || World->bIsTearingDown)
 	{
-		if (WeakThis.IsValid())
-		{
-			WeakThis->SpawnNode(Type, Biome);
-		}
-	}), RespawnDelay, false);
+		return;
+	}
+
+	const UVectraRespawnSettings& S = UVectraRespawnSettings::Get();
+	const float NearRadius = FMath::Max(S.NodeRegrowRadiusMeters, 0.f) * 100.f;
+
+	// usually close to where it was (a farmed hill fills back up), sometimes anywhere in the biome;
+	// either way the biome keeps the same number of nodes
+	bool bSpawned = false;
+	if (NearRadius > 0.f && FMath::FRand() < S.NodeRegrowNearbyChance)
+	{
+		bSpawned = SpawnNode(Type, Biome, true, OldLocation, NearRadius);
+	}
+	if (!bSpawned)
+	{
+		bSpawned = SpawnNode(Type, Biome, true);
+	}
+	if (!bSpawned)
+	{
+		ScheduleRespawn(Type, Biome, OldLocation, S.RetrySeconds);
+	}
 }
