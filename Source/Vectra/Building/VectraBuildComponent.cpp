@@ -514,6 +514,12 @@ namespace VectraWheel
 	/** Mouse units for the pointer to go from the centre to the rim */
 	static constexpr float MouseUnitsToRim = 120.f;
 
+	/**
+	 *  Mouse Y comes through about 3.5x weaker than X here (Jonah's test: ~600 counts to the rim
+	 *  sideways, ~2100 up/down), so Y is boosted to make the wheel feel the same in every direction.
+	 */
+	static constexpr float VerticalBoost = 3.5f;
+
 	/** Pointer has to be this far out (0..1) before a piece is picked */
 	static constexpr float DeadZone = 0.35f;
 }
@@ -624,7 +630,7 @@ void UVectraBuildComponent::TickWheel()
 	float DeltaX = 0.f;
 	float DeltaY = 0.f;
 	PC->GetInputMouseDelta(DeltaX, DeltaY);
-	WheelPointer += FVector2D(DeltaX, DeltaY) / VectraWheel::MouseUnitsToRim;
+	WheelPointer += FVector2D(DeltaX, DeltaY * VectraWheel::VerticalBoost) / VectraWheel::MouseUnitsToRim;
 	if (WheelPointer.Size() > 1.f)
 	{
 		WheelPointer = WheelPointer.GetSafeNormal();
