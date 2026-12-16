@@ -1,6 +1,7 @@
 // Vectra - raiding and base defense: thrown explosives, the rocket launcher, and the item/recipe/deployable rows for the raid set
 
 #include "Combat/VectraRaidTypes.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraThrownCharge.h"
 #include "Combat/VectraCharge.h"
 #include "Defense/VectraDefenseDeployable.h"
@@ -281,6 +282,7 @@ namespace VectraRaid
 		if (AVectraThrownCharge::Launch(World, *Stats, Start, Direction * Stats->Speed, Character))
 		{
 			Inventory->RemoveItem(Ammo, 1);
+			VectraSound::Broadcast(Character, bLauncher ? TEXT("Gun_apex_launcher_Fire") : TEXT("Throw_Whoosh"), Start);
 		}
 	}
 

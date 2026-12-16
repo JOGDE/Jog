@@ -1,6 +1,7 @@
 // Vectra - thrown and fired explosives: Slag-Flask, Blast-Pack, Pyre-Shaft, Apex-Breacher Rocket
 
 #include "Combat/VectraThrownCharge.h"
+#include "Audio/VectraSound.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Crafting/VectraStorageBox.h"
 #include "Crafting/VectraSleepingBag.h"
@@ -100,6 +101,9 @@ void AVectraThrownCharge::BeginPlay()
 	Movement->OnProjectileStop.AddDynamic(this, &AVectraThrownCharge::OnStopped);
 	Movement->OnProjectileBounce.AddDynamic(this, &AVectraThrownCharge::OnBounced);
 
+	// rockets fly with a motor roar, grenades with a faint fizz
+	VectraSound::SetLoop(LoopSound, true, ChargeItem == TEXT("apex_rocket") ? TEXT("Rocket_Flight_Loop") : TEXT("Throw_Fizz_Loop"), RootComponent);
+
 	// look from the item (clients only know the item id)
 	if (const FVectraThrownStats* Look = VectraRaid::FindThrown(ChargeItem))
 	{
@@ -118,6 +122,7 @@ void AVectraThrownCharge::OnStopped(const FHitResult& Hit)
 		return;
 	}
 	bStopped = true;
+	VectraSound::Broadcast(this, Thrown.bSticks ? TEXT("Throw_Stick") : TEXT("Throw_Land"), GetActorLocation());
 
 	// ride along with doors and whatever it hit
 	if (Thrown.bSticks || Thrown.BurnSeconds > 0.f)
@@ -142,6 +147,11 @@ void AVectraThrownCharge::OnStopped(const FHitResult& Hit)
 
 void AVectraThrownCharge::OnBounced(const FHitResult& Hit, const FVector& ImpactVelocity)
 {
+	if (HasAuthority() && !bStopped && ImpactVelocity.SizeSquared() > FMath::Square(250.f))
+	{
+		VectraSound::Broadcast(this, TEXT("Throw_Bounce"), GetActorLocation(), nullptr, FMath::Clamp(ImpactVelocity.Size() / 1200.f, 0.3f, 1.f));
+	}
+
 	// Slag-Flask: shatters on a wall, door, deployable or player instead of bouncing back at the thrower
 	if (!HasAuthority() || bStopped || !Thrown.bBlowOnStructures)
 	{
@@ -249,6 +259,14 @@ void AVectraThrownCharge::BurnTick()
 
 void AVectraThrownCharge::OnRep_Burning()
 {
+	// a roaring fire patch
+	if (bBurning)
+	{
+		VectraSound::Play(this, TEXT("Charge_Ignite"), GetActorLocation());
+		VectraSound::SetLoop(LoopSound, false, NAME_None, nullptr);
+		VectraSound::SetLoop(LoopSound, true, TEXT("Charge_Burn_Loop"), RootComponent);
+	}
+
 	// placeholder flame until Astra's fire VFX: the tip glows orange and grows
 	if (bBurning && Light)
 	{

@@ -1,6 +1,7 @@
 // Vectra - lootable containers: crates, military crates, death bags
 
 #include "Inventory/VectraLootContainer.h"
+#include "Audio/VectraSound.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -390,6 +391,10 @@ float AVectraLootContainer::TakeDamage(float Damage, FDamageEvent const& DamageE
 	}
 
 	BarrelHealth -= Damage;
+	if (BarrelHealth > 0.f)
+	{
+		VectraSound::Broadcast(this, TEXT("Loot_Barrel_Hit"), GetActorLocation());
+	}
 	if (BarrelHealth <= 0.f)
 	{
 		BreakOpen();
@@ -424,6 +429,8 @@ void AVectraLootContainer::BreakOpen()
 			Dropped->SetStack(Stack);
 		}
 	}
+
+	VectraSound::Broadcast(this, TEXT("Loot_Barrel_Break"), GetActorLocation());
 
 	// emptied barrels count as looted, so the game mode respawns one later
 	bWasFilled = false;

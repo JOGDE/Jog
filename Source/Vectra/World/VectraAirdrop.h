@@ -7,6 +7,8 @@
 #include "World/VectraServerEvent.h"
 #include "VectraAirdrop.generated.h"
 
+class UAudioComponent;
+
 class USphereComponent;
 class UStaticMeshComponent;
 class UInstancedStaticMeshComponent;
@@ -75,6 +77,10 @@ protected:
 
 	FTimerHandle CallTimer;
 	FTimerHandle SafetyTimer;
+
+	/** Smoke hiss while the column is up (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> SmokeLoop;
 
 };
 
@@ -185,4 +191,13 @@ protected:
 
 	FTimerHandle CrateTimer;
 	FTimerHandle EndTimer;
+
+	/** Engine roar of the retro ship as it passes, and the chute flapping as the crate comes down (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> EngineLoop;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> ChuteLoop;
+
+	bool bHatchSoundPlayed = false;
 };

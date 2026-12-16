@@ -1,6 +1,7 @@
 // Vectra - an item stack lying in the world (dropped by a player)
 
 #include "Inventory/VectraWorldItem.h"
+#include "Audio/VectraSound.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -111,6 +112,10 @@ void AVectraWorldItem::OnInteract(AShooterCharacter* User)
 	}
 
 	const int32 Leftover = User->GetInventory()->AddItem(Stack.ItemId, Stack.Quantity);
+	if (Leftover < Stack.Quantity)
+	{
+		VectraSound::Broadcast(this, TEXT("Item_Pickup"), GetActorLocation());
+	}
 
 	if (Leftover <= 0)
 	{

@@ -1,6 +1,22 @@
 // Vectra - one placed building piece (foundation, wall, floor, door...)
 
 #include "Building/VectraBuildingPiece.h"
+#include "Audio/VectraSound.h"
+
+namespace
+{
+	const TCHAR* GradeSoundName(EVectraBuildGrade Grade)
+	{
+		switch (Grade)
+		{
+		case EVectraBuildGrade::Twig:  return TEXT("Twig");
+		case EVectraBuildGrade::Wood:  return TEXT("Wood");
+		case EVectraBuildGrade::Stone: return TEXT("Stone");
+		case EVectraBuildGrade::Metal: return TEXT("Metal");
+		default:                       return TEXT("Armored");
+		}
+	}
+}
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Building/VectraCollisionBoxes.h"
@@ -438,6 +454,11 @@ void AVectraBuildingPiece::SetDoorOpen(bool bOpen)
 {
 	if (HasAuthority() && VectraBuild::IsDoorType(PieceType))
 	{
+		if (bDoorOpen != bOpen)
+		{
+			const TCHAR* Kind = PieceType == EVectraPieceType::GarageDoor ? TEXT("Garage") : (Grade <= EVectraBuildGrade::Wood ? TEXT("Wood") : TEXT("Metal"));
+			VectraSound::Broadcast(this, VectraSound::Make(TEXT("Door"), bOpen ? TEXT("Open") : TEXT("Close"), Kind), GetActorLocation());
+		}
 		bDoorOpen = bOpen;
 		ApplyDoorState();
 		FlushNetDormancy();
@@ -537,6 +558,7 @@ void AVectraBuildingPiece::UpgradeTo(EVectraBuildGrade NewGrade)
 
 	Grade = NewGrade;
 	Health = GetMaxHealth();
+	VectraSound::Broadcast(this, VectraSound::Make(TEXT("Build_Upgrade"), GradeSoundName(NewGrade)), GetActorLocation());
 	DamageState = 0;
 	RebuildVisuals();
 	FlushNetDormancy();
@@ -611,6 +633,7 @@ void AVectraBuildingPiece::OnInteract(AShooterCharacter* User)
 			{
 				User->ClientNotice(TEXT("Locked: you need the key"));
 			}
+			VectraSound::Broadcast(this, TEXT("Lock_Denied"), GetActorLocation());
 			return;
 		}
 
@@ -627,6 +650,7 @@ void AVectraBuildingPiece::OnInteract(AShooterCharacter* User)
 		{
 			SetAuthorized(PlayerId, true);
 			User->ClientNotice(TEXT("Authorized on the tool cupboard"));
+			VectraSound::Broadcast(this, TEXT("Build_Cupboard_Auth"), GetActorLocation());
 		}
 	}
 }
@@ -665,11 +689,18 @@ float AVectraBuildingPiece::TakeDamage(float Damage, struct FDamageEvent const& 
 
 	if (Health <= 0.f)
 	{
+		VectraSound::Broadcast(this, VectraSound::Make(TEXT("Build_Collapse"), GradeSoundName(Grade)), GetActorLocation());
 		Destroy();
 	}
 	else
 	{
+		// a crack when it visibly gets worse (bullet and tool hits already make their own impact sound)
+		const uint8 OldState = DamageState;
 		UpdateDamageState();
+		if (DamageState > OldState || (bExplosive && Applied > 0.f))
+		{
+			VectraSound::Broadcast(this, VectraSound::Make(TEXT("Build_Hit"), GradeSoundName(Grade)), GetActorLocation());
+		}
 	}
 
 	return Applied;

@@ -2,6 +2,8 @@
 // Vectra: multiplayer weapons/health and smooth patterned recoil.
 
 #include "ShooterCharacter.h"
+#include "Audio/VectraSound.h"
+#include "Audio/VectraFootstepComponent.h"
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Combat/VectraShieldTypes.h"
@@ -39,6 +41,7 @@
 #include "Crafting/VectraCraftingComponent.h"
 #include "Survival/VectraSurvivalComponent.h"
 #include "Crafting/VectraFurnace.h"
+#include "Crafting/VectraStorageBox.h"
 #include "UI/SVectraGameHUD.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -82,6 +85,7 @@ AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer
 	SurvivalComponent = CreateDefaultSubobject<UVectraSurvivalComponent>(TEXT("SurvivalComponent"));
 	AbilityComponent = CreateDefaultSubobject<UVectraAbilityComponent>(TEXT("AbilityComponent"));
 	CosmeticsComponent = CreateDefaultSubobject<UVectraCosmeticsComponent>(TEXT("CosmeticsComponent"));
+	FootstepComponent = CreateDefaultSubobject<UVectraFootstepComponent>(TEXT("FootstepComponent"));
 
 	// head, chest, legs
 	WearInventory = CreateDefaultSubobject<UVectraInventoryComponent>(TEXT("WearInventory"));
@@ -318,7 +322,9 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	}
 
 	// armor, headshots and character passives
+	LastHitRegion = 1;
 	Damage = ModifyIncomingDamage(Damage, DamageEvent, DamageCauser);
+	const float ShieldBefore = WearInventory ? VectraShields::GetShield(WearInventory) : 0.0f;
 	LastDamageTime = GetWorld()->GetTimeSeconds();
 
 	// the gun's trick (burn, arc, pierce, HUD scramble, harpoon pull)
@@ -343,7 +349,9 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	if (bDowned)
 	{
 		DownedHealth -= Damage * 100.0f / MaxHP;
-		if (DownedHealth <= 0.0f)
+		const bool bFinished = DownedHealth <= 0.0f;
+		PlayHitSounds(Damage, 0.0f, EventInstigator, DamageCauser, false, bFinished);
+		if (bFinished)
 		{
 			UE_LOG(LogVectra, Log, TEXT("Downed: %s killed while down"), *GetName());
 			CurrentHP = 0.0f;
@@ -359,6 +367,7 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		Damage = VectraShields::AbsorbDamage(WearInventory, Damage / HPScale) * HPScale;
 		if (Damage <= 0.0f)
 		{
+			PlayHitSounds(0.0f, ShieldBefore, EventInstigator, DamageCauser, false, false);
 			return 0.0f;
 		}
 	}
@@ -369,7 +378,9 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 	// Have we depleted HP? Players on a team go down first, everyone else dies
 	if (CurrentHP <= 0.0f)
 	{
-		if (ShouldGoDowned())
+		const bool bDown = ShouldGoDowned();
+		PlayHitSounds(Damage, ShieldBefore, EventInstigator, DamageCauser, bDown, !bDown);
+		if (bDown)
 		{
 			EnterDowned();
 		}
@@ -377,6 +388,10 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		{
 			Die();
 		}
+	}
+	else
+	{
+		PlayHitSounds(Damage, ShieldBefore, EventInstigator, DamageCauser, false, false);
 	}
 
 	// update the HUD (clients do this in OnRep_CurrentHP)
@@ -829,6 +844,8 @@ void AShooterCharacter::Die()
 		OnRep_Downed();
 	}
 
+	VectraSound::Broadcast(this, TEXT("Body_Death"), GetActorLocation());
+
 	// drop everything in a loot bag and close any open container
 	StopLooting();
 	SpawnDeathBag();
@@ -1248,6 +1265,10 @@ void AShooterCharacter::SetInventoryOpen(bool bOpen)
 	}
 
 	bInventoryOpen = bOpen;
+	if (IsLocallyControlled())
+	{
+		VectraSound::Play2D(this, bOpen ? TEXT("UI_Inventory_Open") : TEXT("UI_Inventory_Close"));
+	}
 
 	if (bOpen)
 	{
@@ -1300,6 +1321,7 @@ void AShooterCharacter::StartLooting(AActor* Container)
 	}
 
 	LootingContainer = Container;
+	VectraSound::Broadcast(this, GetContainerSound(Container, true), Container->GetActorLocation());
 
 	// the server doesn't get OnRep for its own players
 	OnRep_LootingContainer();
@@ -1312,6 +1334,10 @@ void AShooterCharacter::StopLooting()
 		return;
 	}
 
+	if (const FName Close = GetContainerSound(LootingContainer, false); !Close.IsNone())
+	{
+		VectraSound::Broadcast(this, Close, LootingContainer->GetActorLocation());
+	}
 	LootingContainer = nullptr;
 	OnRep_LootingContainer();
 }
@@ -1360,6 +1386,8 @@ void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* Sl
 	{
 		return;
 	}
+
+	VectraSound::Play2D(this, bRightClick ? TEXT("UI_Item_Drop") : TEXT("UI_Item_Move"));
 
 	if (bRightClick)
 	{
@@ -1465,6 +1493,7 @@ void AShooterCharacter::ServerDropSlot_Implementation(UVectraInventoryComponent*
 	{
 		Dropped->SetStack(Stack);
 		Dropped->GetMesh()->AddImpulse(Forward * 250.0f + FVector(0.0f, 0.0f, 100.0f), NAME_None, true);
+		VectraSound::Broadcast(this, TEXT("Item_Drop"), SpawnLocation);
 	}
 	else
 	{
@@ -1523,6 +1552,11 @@ void AShooterCharacter::DoSelectHotbar(int32 Slot)
 	if (IsDead() || IsDowned())
 	{
 		return;
+	}
+
+	if (IsLocallyControlled())
+	{
+		VectraSound::Play2D(this, TEXT("UI_Hotbar"));
 	}
 
 	// stop the local fire loop right away; the server sends back what's in our hands
@@ -1614,6 +1648,7 @@ void AShooterCharacter::RefreshEquippedWeapon()
 			CurrentWeapon->SetReloading(false);
 			EquippedSlot = SelectedHotbarSlot;
 			CurrentWeapon->ApplyGunStats(WantedItem, WantedMods);   // magazine, fire rate, damage and recoil pattern of this gun, plus its attachments
+			VectraSound::Broadcast(this, VectraSound::Make(TEXT("Gun"), WantedItem, TEXT("Equip")), GetActorLocation());
 			CurrentWeapon->SetInventoryAmmo(Inventory->GetSlot(SelectedHotbarSlot).Loaded);
 		}
 	}
@@ -1808,6 +1843,7 @@ void AShooterCharacter::ServerReload_Implementation()
 
 	CurrentWeapon->StopFiring();
 	CurrentWeapon->SetReloading(true);
+	VectraSound::Broadcast(this, VectraSound::Make(TEXT("Gun"), CurrentWeapon->GetGunItem(), TEXT("ReloadStart")), GetActorLocation());
 	GetWorldTimerManager().SetTimer(ReloadTimer, this, &AShooterCharacter::FinishReload, CurrentWeapon->GetReloadTime(), false);
 }
 
@@ -1830,6 +1866,7 @@ void AShooterCharacter::FinishReload()
 
 	Inventory->RemoveItem(Ammo, Take);
 	CurrentWeapon->SetBullets(CurrentWeapon->GetBulletCount() + Take);
+	VectraSound::Broadcast(this, VectraSound::Make(TEXT("Gun"), CurrentWeapon->GetGunItem(), TEXT("ReloadEnd")), GetActorLocation());
 	OnWeaponAmmoChanged(CurrentWeapon, CurrentWeapon->GetBulletCount());
 }
 
@@ -2609,6 +2646,7 @@ void AShooterCharacter::FinishRevive()
 	}
 
 	UE_LOG(LogVectra, Log, TEXT("Downed: %s picked up by %s"), *GetName(), Helper ? *Helper->GetName() : TEXT("nobody"));
+	VectraSound::Broadcast(this, TEXT("Heal_Revived"), GetActorLocation());
 	ClearReviver();
 	ClearFinisher();
 
@@ -2641,6 +2679,7 @@ void AShooterCharacter::ServerStartRevive_Implementation(AShooterCharacter* Targ
 			return;
 		}
 		Reviver = this;
+		VectraSound::Broadcast(this, TEXT("Heal_Revive_Start"), GetActorLocation());
 		ReviveProgress = 0.0f;
 		ReviveKind = 2;
 		OnRep_DownedAction();
@@ -2672,6 +2711,7 @@ void AShooterCharacter::ServerStartRevive_Implementation(AShooterCharacter* Targ
 			return;
 		}
 		Target->Reviver = this;
+		VectraSound::Broadcast(Target, TEXT("Heal_Revive_Start"), Target->GetActorLocation());
 		Target->ReviveProgress = 0.0f;
 		Target->ReviveKind = 1;
 		Target->OnRep_DownedAction();
@@ -2687,6 +2727,7 @@ void AShooterCharacter::ServerStartRevive_Implementation(AShooterCharacter* Targ
 			return;
 		}
 		Target->Finisher = this;
+		VectraSound::Broadcast(Target, TEXT("Body_Finisher_Start"), Target->GetActorLocation());
 		Target->FinishProgress = 0.0f;
 		Target->bBeingFinished = true;
 		Target->OnRep_DownedAction();
@@ -2739,6 +2780,8 @@ float AShooterCharacter::ModifyIncomingDamage(float Damage, FDamageEvent const& 
 			Region = Z > Half * 0.7f ? 0 : (Z < -Half * 0.2f ? 2 : 1);
 		}
 	}
+
+	LastHitRegion = bBullet ? static_cast<uint8>(Region) : 1;
 
 	// headshots hurt twice as much
 	if (bBullet && Region == 0)
@@ -3182,6 +3225,10 @@ void AShooterCharacter::SetPauseMenuOpen(bool bOpen)
 	{
 		DoStopFiring();
 	}
+	if (bPauseMenuOpen != bOpen)
+	{
+		VectraSound::Play2D(this, bOpen ? TEXT("UI_Panel_Open") : TEXT("UI_Panel_Close"));
+	}
 	bPauseMenuOpen = bOpen;
 	RefreshMouseMode();
 }
@@ -3227,6 +3274,10 @@ void AShooterCharacter::SetHeroSelectOpen(bool bOpen)
 		CloseLockPanel();
 		DoStopFiring();
 	}
+	if (bHeroSelectOpen != bOpen && IsLocallyControlled())
+	{
+		VectraSound::Play2D(this, bOpen ? TEXT("UI_Panel_Open") : TEXT("UI_Panel_Close"));
+	}
 	bHeroSelectOpen = bOpen;
 	if (bOpen)
 	{
@@ -3260,6 +3311,7 @@ void AShooterCharacter::ClientOpenTechTree_Implementation(int32 BenchLevel)
 	bMapOpen = false;
 	DoStopFiring();
 	TechTreeLevel = FMath::Clamp(BenchLevel, 1, 3);
+	VectraSound::Play2D(this, TEXT("UI_Panel_Open"));
 	RefreshMouseMode();
 }
 
@@ -3281,6 +3333,10 @@ void AShooterCharacter::SetMapOpen(bool bOpen)
 		bHeroSelectOpen = false;
 		TechTreeLevel = 0;
 		DoStopFiring();
+	}
+	if (bMapOpen != bOpen && IsLocallyControlled())
+	{
+		VectraSound::Play2D(this, bOpen ? TEXT("UI_Map_Open") : TEXT("UI_Map_Close"));
 	}
 	bMapOpen = bOpen;
 	RefreshMouseMode();
@@ -3661,4 +3717,98 @@ AShooterCharacter* AShooterCharacter::FindSleeper(const UWorld* World, const FSt
 		}
 	}
 	return nullptr;
+}
+
+void AShooterCharacter::PlayHitSounds(float HealthDamage, float ShieldBefore, AController* By, AActor* Causer, bool bWentDown, bool bKilled)
+{
+	const FVector At = GetActorLocation();
+	const bool bHead = LastHitRegion == 0;
+	const bool bBullet = Cast<AShooterProjectile>(Causer) != nullptr && !VectraDamage::IsExplosive(Causer);
+	const float ShieldAfter = WearInventory ? VectraShields::GetShield(WearInventory) : 0.0f;
+	const bool bShieldHit = ShieldBefore > ShieldAfter + 0.01f;
+	const bool bShieldBroke = bShieldHit && ShieldAfter <= 0.01f;
+
+	// what everyone nearby hears from the body
+	if (bShieldBroke)
+	{
+		VectraSound::Broadcast(this, TEXT("Shield_Break"), At);
+	}
+	else if (bShieldHit)
+	{
+		VectraSound::Broadcast(this, TEXT("Shield_Hit"), At);
+	}
+	if (HealthDamage > 0.0f)
+	{
+		if (bBullet)
+		{
+			VectraSound::Broadcast(this, bHead ? TEXT("Impact_Head") : TEXT("Impact_Flesh"), At + FVector(0.f, 0.f, bHead ? 60.f : 0.f));
+		}
+		if (!bKilled && !bWentDown)
+		{
+			VectraSound::Broadcast(this, TEXT("Body_Hurt"), At);
+		}
+	}
+	if (bWentDown)
+	{
+		VectraSound::Broadcast(this, TEXT("Body_Downed"), At);
+	}
+
+	// the shooter's hit marker (2D, only they hear it)
+	const APawn* Shooter = By ? By->GetPawn() : nullptr;
+	if (Shooter && Shooter != this)
+	{
+		FName Marker = TEXT("Hit_Marker");
+		if (bKilled)
+		{
+			Marker = TEXT("Hit_Kill");
+		}
+		else if (bWentDown)
+		{
+			Marker = TEXT("Hit_Downed");
+		}
+		else if (bShieldBroke)
+		{
+			Marker = TEXT("Hit_ShieldBreak");
+		}
+		else if (bHead && HealthDamage > 0.0f)
+		{
+			Marker = TEXT("Hit_Headshot");
+		}
+		else if (bShieldHit && HealthDamage <= 0.0f)
+		{
+			Marker = TEXT("Hit_Shield");
+		}
+		VectraSound::SendTo(Cast<APlayerController>(By), Marker);
+	}
+
+	// the victim: a thump so you know you're taking damage even without seeing it
+	if (HealthDamage > 0.0f || bShieldHit)
+	{
+		VectraSound::SendTo(Cast<APlayerController>(GetController()), bShieldHit && HealthDamage <= 0.0f ? TEXT("Hit_TakenShield") : TEXT("Hit_Taken"));
+	}
+}
+
+FName AShooterCharacter::GetContainerSound(const AActor* Container, bool bOpen)
+{
+	if (Cast<AVectraStorageBox>(Container))
+	{
+		return bOpen ? TEXT("Box_Open") : TEXT("Box_Close");
+	}
+	if (Cast<AVectraFurnace>(Container))
+	{
+		return bOpen ? TEXT("Furnace_Open") : TEXT("Furnace_Close");
+	}
+	if (const AVectraLootContainer* Loot = Cast<AVectraLootContainer>(Container))
+	{
+		switch (Loot->ContainerType)
+		{
+		case EVectraContainerType::DeathBag:     return bOpen ? FName(TEXT("Loot_Open_Bag")) : FName();
+		case EVectraContainerType::MilitaryCrate:
+		case EVectraContainerType::EliteCrate:
+		case EVectraContainerType::LockedCrate:
+		case EVectraContainerType::AirdropCrate: return bOpen ? TEXT("Loot_Open_Military") : TEXT("Loot_Close_Military");
+		default:                                 return bOpen ? TEXT("Loot_Open_Crate") : TEXT("Loot_Close_Crate");
+		}
+	}
+	return bOpen ? TEXT("Loot_Open") : TEXT("Loot_Close");
 }

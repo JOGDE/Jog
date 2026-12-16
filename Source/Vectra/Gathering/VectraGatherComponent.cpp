@@ -1,6 +1,8 @@
 // Vectra - swinging rocks, hatchets and pickaxes
 
 #include "Gathering/VectraGatherComponent.h"
+#include "Audio/VectraSound.h"
+#include "Audio/VectraFootstepComponent.h"
 #include "Gathering/VectraGatherTypes.h"
 #include "Gathering/VectraResourceNode.h"
 #include "Building/VectraBuildingPiece.h"
@@ -99,6 +101,7 @@ void UVectraGatherComponent::ServerSwing_Implementation()
 		return;
 	}
 	LastServerSwing = Now;
+	VectraSound::Broadcast(Character, TEXT("Melee_Swing"), Character->GetPawnViewLocation());
 
 	const FVector Start = Character->GetPawnViewLocation();
 	const FVector End = Start + Character->GetBaseAimRotation().Vector() * Tool->Range;
@@ -119,6 +122,15 @@ void UVectraGatherComponent::ServerSwing_Implementation()
 		(Cast<AVectraLootContainer>(Target) && Cast<AVectraLootContainer>(Target)->ContainerType == EVectraContainerType::Barrel))
 	{
 		UGameplayStatics::ApplyDamage(Target, Tool->Damage, Character->GetController(), Character, nullptr);
+		if (!Cast<ACharacter>(Target))
+		{
+			VectraSound::Broadcast(Character, VectraSound::Make(TEXT("Impact"), UVectraFootstepComponent::GetSurfaceAt(Character, Hit)), Hit.ImpactPoint);
+		}
+	}
+	else
+	{
+		// rock, ground, walls you can't damage: just the thud of the tool
+		VectraSound::Broadcast(Character, VectraSound::Make(TEXT("Impact"), UVectraFootstepComponent::GetSurfaceAt(Character, Hit)), Hit.ImpactPoint, nullptr, 0.7f);
 	}
 }
 

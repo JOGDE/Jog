@@ -6,6 +6,8 @@
 #include "World/VectraServerEvent.h"
 #include "VectraCargoAirship.generated.h"
 
+class UAudioComponent;
+
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 class AVectraLootContainer;
@@ -135,4 +137,8 @@ protected:
 
 	FTimerHandle PhaseTimer;
 	FTimerHandle WarningTimer;
+
+	/** Engine drone (clients): loud in flight, idling while landed */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> EngineLoop;
 };

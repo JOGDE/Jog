@@ -1,6 +1,7 @@
 // Vectra - trees, ore nodes and hemp you gather resources from
 
 #include "Gathering/VectraResourceNode.h"
+#include "Audio/VectraSound.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -291,6 +292,14 @@ int32 AVectraResourceNode::Gather(AShooterCharacter* User, const FVectraToolStat
 
 	GiveTo(User, VectraGather::GetPrimaryItem(NodeType), Amount);
 
+	// chop / clang for everyone nearby (a weak-spot hit rings brighter); the last hit fells the tree or breaks the rock
+	{
+		const bool bWood = VectraGather::IsTree(NodeType) && NodeType != EVectraNodeType::Cactus;
+		const TCHAR* Group = NodeType == EVectraNodeType::Cactus ? TEXT("Gather_Cactus") : (bWood ? TEXT("Gather_Tree") : TEXT("Gather_Ore"));
+		const TCHAR* What = Remaining <= 0 ? (bWood ? TEXT("Fall") : TEXT("Break")) : (bOnSpot ? TEXT("WeakSpot") : TEXT("Hit"));
+		VectraSound::Broadcast(this, VectraSound::Make(Group, What), HitPoint);
+	}
+
 	const float Ratio = VectraGather::GetSecondaryRatio(NodeType);
 	if (Ratio > 0.f)
 	{
@@ -361,6 +370,7 @@ void AVectraResourceNode::OnInteract(AShooterCharacter* User)
 		return;
 	}
 
+	VectraSound::Broadcast(this, TEXT("Gather_Pick"), GetActorLocation());
 	GiveTo(User, VectraGather::GetPrimaryItem(NodeType), Remaining);
 	Remaining = 0;
 	Destroy();

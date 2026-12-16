@@ -1,6 +1,7 @@
 // Vectra - the player's crafting queue
 
 #include "Crafting/VectraCraftingComponent.h"
+#include "Audio/VectraSound.h"
 #include "Crafting/VectraCraftingTypes.h"
 #include "Crafting/VectraWorkbench.h"
 #include "Inventory/VectraInventoryComponent.h"
@@ -154,6 +155,7 @@ void UVectraCraftingComponent::ServerLearn_Implementation(int32 RecipeIndex)
 	KnownBlueprints.AddUnique(Recipe.Output);
 	SaveBlueprints();
 	Character->ClientNotice(FString::Printf(TEXT("Learned: %s"), *VectraItems::GetDisplayName(Recipe.Output).ToString()));
+	VectraSound::Broadcast(Character, TEXT("Craft_Learn"), Character->GetActorLocation());
 }
 
 FString UVectraCraftingComponent::GetSaveSlot() const
@@ -229,6 +231,7 @@ void UVectraCraftingComponent::ServerCraft_Implementation(int32 RecipeIndex)
 	Job.Duration = Recipe.Seconds;
 	Job.FinishTime = Start + Recipe.Seconds;
 	Queue.Add(Job);
+	VectraSound::Broadcast(Character, TEXT("Craft_Start"), Character->GetActorLocation());
 }
 
 void UVectraCraftingComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -253,6 +256,7 @@ void UVectraCraftingComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		}
 
 		const int32 Leftover = Character->GetInventory()->AddItem(Recipe.Output, Recipe.OutputAmount);
+		VectraSound::Broadcast(Character, TEXT("Craft_Done"), Character->GetActorLocation());
 		Character->ClientGatherFeedback(Recipe.Output, Recipe.OutputAmount - Leftover);
 		if (Leftover > 0)
 		{

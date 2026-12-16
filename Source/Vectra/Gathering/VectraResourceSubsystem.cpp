@@ -19,6 +19,9 @@ static constexpr float SpacingCell = 600.f;
 
 bool UVectraResourceSubsystem::LoadBiomeGrid()
 {
+	// may run twice on a listen server (footstep sounds load it lazily): start clean
+	BiomeCells.Reset();
+
 	// each wipe's map can have its own biome layout (Vectra_BiomeGrid_<MapName>.txt from the world
 	// generator run with a new --seed); without one, fall back to the shared grid
 	FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("WorldGen"), TEXT("Vectra_BiomeGrid.txt"));
@@ -66,6 +69,16 @@ bool UVectraResourceSubsystem::LoadBiomeGrid()
 	}
 
 	return GridSize > 0;
+}
+
+TCHAR UVectraResourceSubsystem::GetBiomeAtLazy(const FVector& Location)
+{
+	if (GridSize <= 1 && !bTriedGridLoad)
+	{
+		bTriedGridLoad = true;
+		LoadBiomeGrid();
+	}
+	return GetBiomeAt(Location);
 }
 
 TCHAR UVectraResourceSubsystem::GetBiomeAt(const FVector& Location) const

@@ -1,6 +1,7 @@
 // Vectra - small and large wooden storage boxes: lockable, pick up with the hammer when empty
 
 #include "Crafting/VectraStorageBox.h"
+#include "Audio/VectraSound.h"
 #include "Crafting/VectraPropKit.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "Inventory/VectraInventoryComponent.h"
@@ -159,6 +160,7 @@ float AVectraStorageBox::TakeDamage(float Damage, FDamageEvent const& DamageEven
 
 void AVectraStorageBox::Break()
 {
+	VectraSound::Broadcast(this, TEXT("Build_Collapse_Wood"), GetActorLocation());
 	VectraDeploy::DropContents(this, GetInventory(), GetContainerTitle().ToString());
 	Destroy();
 }

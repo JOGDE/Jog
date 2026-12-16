@@ -1,6 +1,7 @@
 // Vectra - the building plan and hammer: placement preview, placing pieces, upgrading
 
 #include "Building/VectraBuildComponent.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -381,6 +382,7 @@ void UVectraBuildComponent::ServerPickUpDeployable_Implementation(AActor* Target
 	}
 
 	Character->ClientGatherFeedback(Item, 1);
+	VectraSound::Broadcast(Character, TEXT("Build_Pickup"), Target->GetActorLocation());
 	Target->Destroy();
 }
 
@@ -536,6 +538,7 @@ void UVectraBuildComponent::ServerPlace_Implementation(FVectraBuildPlacement Pla
 
 	Piece->InitFromPlacement(Placement, PlayerId);
 	Piece->FinishSpawning(Transform);
+	VectraSound::Broadcast(Character, VectraSound::Make(TEXT("Build_Place"), Piece->Grade <= EVectraBuildGrade::Twig ? TEXT("Twig") : (Piece->Grade == EVectraBuildGrade::Wood ? TEXT("Wood") : TEXT("Metal"))), Transform.GetLocation());
 
 	Character->GetInventory()->RemoveItem(CostItem, CostAmount);
 }
@@ -727,5 +730,6 @@ void UVectraBuildComponent::ServerPlaceDeployable_Implementation(FName Item, FVe
 		}
 		Placed->FinishSpawning(SpawnTransform);
 		Character->GetInventory()->RemoveItem(Item, 1);
+		VectraSound::Broadcast(Character, TEXT("Build_Deploy"), SpawnTransform.GetLocation());
 	}
 }

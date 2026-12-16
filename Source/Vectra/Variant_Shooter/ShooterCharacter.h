@@ -21,6 +21,7 @@ class UVectraAbilityComponent;
 class UVectraCosmeticsComponent;
 class AVectraReconDrone;
 class UVectraCraftingComponent;
+class UVectraFootstepComponent;
 class UVectraInventoryComponent;
 class AVectraLootContainer;
 class SVectraGameHUD;
@@ -58,6 +59,10 @@ class VECTRA_API AShooterCharacter : public AVectraCharacter, public IShooterWea
 	/** Crafting queue */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	UVectraCraftingComponent* CraftingComponent;
+
+	/** Footsteps, jumps, landings, slides (3D, by surface; client side only) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	UVectraFootstepComponent* FootstepComponent;
 
 	/** Food, water and healing items */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
@@ -391,6 +396,15 @@ protected:
 
 	/** Server: armor reduction, headshots, character passives */
 	float ModifyIncomingDamage(float Damage, struct FDamageEvent const& DamageEvent, AActor* DamageCauser);
+
+	/** Body part of the last bullet hit (0 head, 1 chest, 2 legs), for hit sounds */
+	uint8 LastHitRegion = 1;
+
+	/** Server: hurt / shield / hit-marker sounds for a hit */
+	void PlayHitSounds(float HealthDamage, float ShieldBefore, AController* By, AActor* Causer, bool bWentDown, bool bKilled);
+
+	/** Open / close sound of a container (box lid, crate, furnace door, body bag) */
+	static FName GetContainerSound(const AActor* Container, bool bOpen);
 
 	/** The thing under the crosshair that a lock can go on (door or box) */
 	AActor* TraceForLockable(float Distance) const;

@@ -1,6 +1,7 @@
 // Vectra - Arc-Shredder at the outposts
 
 #include "Crafting/VectraArcShredder.h"
+#include "Audio/VectraSound.h"
 #include "Crafting/VectraCraftingTypes.h"
 #include "Combat/VectraAttachmentTypes.h"
 #include "Crafting/VectraPropKit.h"
@@ -222,8 +223,23 @@ bool AVectraArcShredder::SetSwitchedOn(bool bOn)
 	{
 		GetWorldTimerManager().ClearTimer(ShredTimer);
 	}
+	OnRep_SwitchedOn();
 	ForceNetUpdate();
 	return bSwitchedOn == bOn;
+}
+
+void AVectraArcShredder::OnRep_SwitchedOn()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const bool bWasOn = RunLoop != nullptr;
+	if (bWasOn != bSwitchedOn)
+	{
+		VectraSound::Play(this, bSwitchedOn ? TEXT("Shredder_Start") : TEXT("Shredder_Stop"), GetActorLocation());
+	}
+	VectraSound::SetLoop(RunLoop, bSwitchedOn, TEXT("Shredder_Loop"), RootComponent);
 }
 
 void AVectraArcShredder::ShredTick()
@@ -286,6 +302,7 @@ void AVectraArcShredder::ShredTick()
 		Input.Clear();
 	}
 	Inv->SetSlot(Slot, Input);
+	VectraSound::Broadcast(this, TEXT("Shredder_Output"), GetActorLocation());
 }
 
 void AVectraArcShredder::ApplyLook()

@@ -1,6 +1,7 @@
 // Vectra - Phantom Cache: a decoy box that blows up on raiders who open it
 
 #include "Defense/VectraPhantomCache.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraRaidTypes.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "ShooterCharacter.h"
@@ -26,6 +27,7 @@ void AVectraPhantomCache::OnInteract(AShooterCharacter* User)
 	if (VectraLocks::CanPass(Lock, User) && VectraRaid::IsHostileTo(this, OwnerId, User))
 	{
 		bSprung = true;
+		VectraSound::Broadcast(this, TEXT("Trap_Mine_Click"), GetActorLocation());
 		GetWorldTimerManager().SetTimer(SpringTimer, this, &AVectraPhantomCache::Spring, 0.4f, false);
 		return;
 	}
@@ -61,6 +63,7 @@ void AVectraPhantomCache::Spring()
 		UGameplayStatics::ApplyDamage(Player, 75.f * FMath::Lerp(1.f, 0.3f, Alpha) * (Player->GetMaxHealth() / 100.f), nullptr, this, nullptr);
 	}
 
+	VectraSound::Broadcast(this, TEXT("Explo_PhantomCache"), Centre);
 	MulticastBoom(Centre, Radius);
 	if (UVectraInventoryComponent* Inv = GetInventory())
 	{

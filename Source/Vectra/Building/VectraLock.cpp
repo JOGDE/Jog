@@ -1,6 +1,7 @@
 // Vectra - key locks and code locks for doors and storage boxes
 
 #include "Building/VectraLock.h"
+#include "Audio/VectraSound.h"
 #include "Building/VectraBuildingSubsystem.h"
 #include "World/VectraWorldState.h"
 #include "Inventory/VectraInventoryComponent.h"
@@ -126,6 +127,7 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 		}
 
 		Inventory->RemoveItem(Held, 1);
+		VectraSound::Broadcast(Target, TEXT("Lock_Attach"), Target->GetActorLocation());
 		Lock = FVectraLockState();
 		Lock.OwnerId = Id;
 		Lock.Authorized.Add(Id);
@@ -170,10 +172,12 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 		{
 			Lock.Authorized.AddUnique(Id);
 			User->ClientNotice(TEXT("Code accepted"));
+			VectraSound::Broadcast(Target, TEXT("Lock_Code_Accept"), Target->GetActorLocation());
 		}
 		else
 		{
 			User->ClientNotice(TEXT("Wrong code"));
+			VectraSound::Broadcast(Target, TEXT("Lock_Code_Wrong"), Target->GetActorLocation());
 			// a little zap so codes can't be brute forced for free
 			User->TakeStarvationDamage(User->GetMaxHealth() * 0.05f);
 		}
@@ -198,6 +202,7 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 		Lock.Authorized.Reset();
 		Lock.Authorized.Add(Id);
 		User->ClientNotice(TEXT("Code set and locked"));
+		VectraSound::Broadcast(Target, TEXT("Lock_Code_Set"), Target->GetActorLocation());
 		break;
 	}
 
@@ -215,6 +220,7 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 		}
 		Lock.bLocked = !Lock.bLocked;
 		User->ClientNotice(Lock.bLocked ? TEXT("Locked") : TEXT("Unlocked"));
+		VectraSound::Broadcast(Target, Lock.bLocked ? TEXT("Lock_Lock") : TEXT("Lock_Unlock"), Target->GetActorLocation());
 		break;
 	}
 
@@ -229,6 +235,7 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 		Inventory->AddItem(Item, 1);
 		Lock = FVectraLockState();
 		User->ClientNotice(TEXT("Lock removed"));
+		VectraSound::Broadcast(Target, TEXT("Lock_Remove"), Target->GetActorLocation());
 		break;
 	}
 
@@ -253,6 +260,7 @@ void VectraLocks::HandleAction(AActor* Target, AShooterCharacter* User, uint8 Ac
 			{
 				Inventory->SetSlot(i, KeyStack);
 				User->ClientNotice(TEXT("Made a key"));
+				VectraSound::Broadcast(Target, TEXT("Lock_Key_Made"), Target->GetActorLocation());
 				break;
 			}
 		}

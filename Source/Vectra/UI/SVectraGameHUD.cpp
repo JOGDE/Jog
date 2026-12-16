@@ -26,6 +26,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Input/SButton.h"
+#include "Audio/VectraSound.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/SBoxPanel.h"
@@ -410,6 +411,7 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 						.Padding(FMargin(3.f, 8.f, 0.f, 0.f))
 						[
 							SNew(SButton)
+							.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 							.Visibility_Lambda([this]()
 							{
 								return (Character.IsValid() && (Cast<AVectraFurnace>(Character->GetLootingContainer()) || Cast<AVectraArcShredder>(Character->GetLootingContainer()))) ? EVisibility::Visible : EVisibility::Collapsed;
@@ -455,6 +457,7 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 							+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 8.f, 0.f))
 							[
 								SNew(SButton)
+								.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 								.OnClicked_Lambda([this]() { if (Character.IsValid()) { Character->ServerCupboardAction(0); } return FReply::Handled(); })
 								[
 									SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Deauthorize me  ")))
@@ -463,6 +466,7 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 							+ SHorizontalBox::Slot().AutoWidth()
 							[
 								SNew(SButton)
+								.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 								.ButtonColorAndOpacity(FLinearColor(0.6f, 0.2f, 0.15f))
 								.OnClicked_Lambda([this]() { if (Character.IsValid()) { Character->ServerCupboardAction(1); } return FReply::Handled(); })
 								[
@@ -1010,6 +1014,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeAttachmentRow()
 			.HeightOverride(52.f)
 			[
 				SNew(SButton)
+				.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 				.IsEnabled_Lambda([HeldGun]() { return !HeldGun().IsEmpty(); })
 				.ButtonColorAndOpacity_Lambda([HeldGun, ModSlot]()
 				{
@@ -1185,6 +1190,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTeamPanel()
 		.Padding(FMargin(0.f, 4.f))
 		[
 			SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 			.Visibility_Lambda([Weak]()
 			{
 				const AVectraWorldState* State = Weak.IsValid() ? AVectraWorldState::Get(Weak.Get()) : nullptr;
@@ -1224,6 +1230,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTeamPanel()
 					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin(0.f, 0.f, 8.f, 0.f))
 					[
 						SNew(SButton)
+						.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 						.ButtonColorAndOpacity(FLinearColor(0.25f, 0.45f, 0.25f))
 						.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->ServerTeamAccept(); } return FReply::Handled(); })
 						[
@@ -1233,6 +1240,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTeamPanel()
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
 						SNew(SButton)
+						.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 						.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->ServerTeamDecline(); } return FReply::Handled(); })
 						[
 							SNew(STextBlock).Font(Font("Bold", 11)).Text(FText::FromString(TEXT("  Decline  ")))
@@ -1285,6 +1293,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeKeypad()
 			SNew(SBox).WidthOverride(56.f).HeightOverride(48.f)
 			[
 				SNew(SButton)
+				.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Keypad")))
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				.OnClicked_Lambda([this, Key]()
@@ -1313,6 +1322,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeKeypad()
 	auto Button = [](const TCHAR* Label, TFunction<void()> OnClick, TFunction<EVisibility()> GetVisibility) -> TSharedRef<SWidget>
 	{
 		return SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 			.Visibility_Lambda([GetVisibility]() { return GetVisibility(); })
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 			[
@@ -1434,6 +1444,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeHeroSelect()
 			.HeightOverride(260.f)
 			[
 				SNew(SButton)
+				.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 				.IsEnabled_Lambda([IsTaken, Hero]() { return !IsTaken(Hero); })
 				.ButtonColorAndOpacity_Lambda([Weak, Hero, Info]()
 				{
@@ -1555,6 +1566,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 					.WidthOverride(170.f)
 					[
 						SNew(SButton)
+						.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 						.ButtonColorAndOpacity_Lambda([State]()
 						{
 							switch (State())
@@ -1667,6 +1679,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakePauseMenu()
 	auto MenuButton = [](const TCHAR* Label, TFunction<void()> OnClick)
 	{
 		return SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 			.HAlign(HAlign_Center)
 			.ContentPadding(FMargin(20.f, 10.f))
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
@@ -1743,6 +1756,7 @@ TSharedRef<SWidget> SVectraGameHUD::MakeDeathScreen()
 			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 10.f, 0.f, 0.f))
 			[
 				SNew(SButton)
+				.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 				.OnClicked_Lambda([Weak]() { if (Weak.IsValid()) { Weak->RequestRespawn(0); } return FReply::Handled(); })
 				[
 					SNew(STextBlock).Font(Font("Bold", 14)).Text(FText::FromString(TEXT("  Random beach  ")))
@@ -1779,6 +1793,7 @@ void SVectraGameHUD::RebuildDeathList()
 		.Padding(FMargin(0.f, 2.f))
 		[
 			SNew(SButton)
+			.PressedSoundOverride(VectraSound::Slate(TEXT("UI_Click")))
 			.IsEnabled_Lambda([ReadyAt]() { return FPlatformTime::Seconds() >= ReadyAt; })
 			.OnClicked_Lambda([Weak, BagId]() { if (Weak.IsValid()) { Weak->RequestRespawn(BagId); } return FReply::Handled(); })
 			[

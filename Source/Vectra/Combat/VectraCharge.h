@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "VectraCharge.generated.h"
 
+class UAudioComponent;
+
 class UStaticMeshComponent;
 class AShooterCharacter;
 
@@ -76,4 +78,8 @@ protected:
 
 	FTimerHandle FuseTimer;
 	FTimerHandle BlinkTimer;
+
+	/** Ticking beep while a placed charge counts down; a grenade's hiss; a rocket's motor; a fire's crackle (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> LoopSound;
 };

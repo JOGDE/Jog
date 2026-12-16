@@ -1,6 +1,7 @@
 // Vectra - the character a player picked: tactical (Q), ultimate (Z) and passive
 
 #include "Combat/VectraAbilityComponent.h"
+#include "Audio/VectraSound.h"
 #include "Combat/VectraAbilityActor.h"
 #include "Combat/VectraReconDrone.h"
 #include "Combat/VectraHeroTypes.h"
@@ -296,6 +297,8 @@ void UVectraAbilityComponent::ServerUseAbility_Implementation(bool bUltimate)
 	{
 		const VectraHeroes::FHeroInfo& Info = VectraHeroes::Get(Hero);
 		Character->ClientNotice(bUltimate ? Info.Ultimate : Info.Tactical);
+		// Ability_<Hero>_Tactical / _Ultimate: grapple shot, scan pulse, smoke launcher, drone launch, wall slam...
+		VectraSound::Broadcast(Character, VectraSound::Make(TEXT("Ability"), Info.Name, bUltimate ? TEXT("Ultimate") : TEXT("Tactical")), Character->GetActorLocation());
 		if (bUltimate)
 		{
 			UltimateReadyTime = Now + Info.UltimateCooldown;

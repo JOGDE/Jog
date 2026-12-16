@@ -17,6 +17,7 @@
 #include "Cosmetics/VectraCosmeticsComponent.h"
 #include "Menu/VectraProfileSubsystem.h"
 #include "Widgets/Input/SVirtualJoystick.h"
+#include "Audio/VectraSound.h"
 
 void AShooterPlayerController::BeginPlay()
 {
@@ -269,4 +270,9 @@ void AShooterPlayerController::PawnLeavingGame()
 	}
 
 	Super::PawnLeavingGame();
+}
+
+void AShooterPlayerController::ClientHearSound_Implementation(FName Cue, FVector_NetQuantize Location, uint8 VolumeQ, uint8 PitchQ, uint8 RangeQ)
+{
+	VectraSound::ReceiveFromServer(this, Cue, Location, VolumeQ, PitchQ, RangeQ);
 }

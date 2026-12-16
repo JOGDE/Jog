@@ -1,6 +1,7 @@
 // Vectra - airdrops: a thrown Airdrop Signal calls a retro dropship that drops a red-tier crate on the spot
 
 #include "World/VectraAirdrop.h"
+#include "Audio/VectraSound.h"
 #include "World/VectraPOIMarker.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Inventory/VectraLootContainer.h"
@@ -160,6 +161,7 @@ void AVectraDropSignal::ServerThrow(AShooterCharacter* Character)
 		Signal->ThrownBy = PS->GetPlayerName();
 	}
 	Signal->FinishSpawning(Transform);
+	VectraSound::Broadcast(Character, TEXT("Throw_Whoosh"), Start);
 
 	Character->ClientNotice(TEXT("Airdrop Signal thrown: a dropship is on its way"));
 }
@@ -190,6 +192,11 @@ void AVectraDropSignal::Land()
 void AVectraDropSignal::OnRep_Landed()
 {
 	SmokeColumn->SetVisibility(bLanded);
+	if (bLanded && GetNetMode() != NM_DedicatedServer)
+	{
+		VectraSound::Play(this, TEXT("Airdrop_Signal_Pop"), GetActorLocation());
+		VectraSound::SetLoop(SmokeLoop, true, TEXT("Airdrop_Smoke_Loop"), RootComponent);
+	}
 }
 
 void AVectraDropSignal::CallDropship()
@@ -440,6 +447,7 @@ void AVectraDropship::SpawnCrate()
 		Crate->ContainerType = EVectraContainerType::AirdropCrate;
 		Crate->FinishSpawning(Transform);
 	}
+	VectraSound::Broadcast(this, TEXT("Airdrop_Crate_Land"), DropPoint);
 
 	Announce(FString::Printf(TEXT("The airdrop has landed %s."), *PlaceName));
 }
@@ -470,12 +478,28 @@ void AVectraDropship::Tick(float DeltaSeconds)
 	ArtMesh->SetVisibility(bShipVisible && bShipArt);
 	SetActorLocationAndRotation(FMath::Lerp(Entry, Exit, FMath::Clamp(FlyAlpha, 0.f, 1.f)), Rot);
 
+	// sound: the engines follow the ship (3D, heard from far off, so you can tell where it's coming from)
+	const bool bEars = GetNetMode() != NM_DedicatedServer;
+	if (bEars)
+	{
+		VectraSound::SetLoop(EngineLoop, bShipVisible, TEXT("Dropship_Engine_Loop"), RootComponent);
+	}
+
 	// the crate: out the back when overhead, then down under the chute
 	const bool bFalling = Now >= DropTime() && Now < LandTime();
 	const bool bHasArt = FallingCrateArt->GetStaticMesh() != nullptr;
 	FallingCrate->SetVisibility(bFalling && !bHasArt);
 	Parachute->SetVisibility(bFalling && !bHasArt);
 	FallingCrateArt->SetVisibility(bFalling && bHasArt);
+	if (bEars)
+	{
+		if (bFalling && !bHatchSoundPlayed)
+		{
+			bHatchSoundPlayed = true;
+			VectraSound::Play(this, TEXT("Dropship_Hatch"), Overhead());
+		}
+		VectraSound::SetLoop(ChuteLoop, bFalling, TEXT("Airdrop_Chute_Loop"), FallingCrate);
+	}
 	if (bFalling)
 	{
 		const float FallAlpha = (Now - DropTime()) / FMath::Max(FallSeconds, 1.f);

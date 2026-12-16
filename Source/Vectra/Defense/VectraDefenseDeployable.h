@@ -9,6 +9,8 @@
 #include "Inventory/VectraInteractable.h"
 #include "VectraDefenseDeployable.generated.h"
 
+class UAudioComponent;
+
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 class AShooterCharacter;
@@ -94,6 +96,10 @@ protected:
 	/** Gate: open. Jaw-Snare: sprung (needs re-setting). Alarm: ringing */
 	UPROPERTY(ReplicatedUsing=OnRep_State)
 	bool bState = false;
+
+	/** Resonance Alarm siren while it rings (clients) */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AlarmLoop;
 
 	FString OwnerId;
 

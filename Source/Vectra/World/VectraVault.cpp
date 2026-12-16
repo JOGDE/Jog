@@ -1,6 +1,7 @@
 // Vectra - access-chip vault at an outpost: a locked bunker with top-tier crates inside
 
 #include "World/VectraVault.h"
+#include "Audio/VectraSound.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneComponent.h"
@@ -281,15 +282,21 @@ void AVectraVault::OnInteract(AShooterCharacter* User)
 	if (!Inventory || Inventory->CountItem(Chip) <= 0)
 	{
 		User->ClientNotice(FString::Printf(TEXT("Needs an %s"), *VectraItems::GetDisplayName(Chip).ToString()));
+		VectraSound::Broadcast(this, TEXT("Lock_Denied"), User->GetActorLocation());
 		return;
 	}
 
+	VectraSound::Broadcast(this, TEXT("Vault_Chip_Accept"), User->GetActorLocation());
 	Inventory->RemoveItem(Chip, 1);
 	SetOpen(true);
 }
 
 void AVectraVault::SetOpen(bool bNewOpen)
 {
+	if (bOpen != bNewOpen)
+	{
+		VectraSound::Broadcast(this, bNewOpen ? TEXT("Vault_Door_Open") : TEXT("Vault_Door_Close"), GetActorLocation());
+	}
 	bOpen = bNewOpen;
 	UpdateDoor();
 	ForceNetUpdate();

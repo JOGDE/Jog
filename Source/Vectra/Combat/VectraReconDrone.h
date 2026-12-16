@@ -6,6 +6,8 @@
 #include "GameFramework/Actor.h"
 #include "VectraReconDrone.generated.h"
 
+class UAudioComponent;
+
 class AShooterCharacter;
 class USphereComponent;
 class UCameraComponent;
@@ -102,4 +104,8 @@ protected:
 
 	FTimerHandle PingTimer;
 	FTimerHandle EndTimer;
+
+	/** Rotor buzz (clients): other players can hear a drone overhead */
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> RotorLoop;
 };
