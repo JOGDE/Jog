@@ -986,6 +986,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="", help="only cues starting with this")
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--synth-guns", action="store_true", help="also write the old synthesized gun sounds")
     args = ap.parse_args()
 
     cues = cue_list()
@@ -994,6 +995,8 @@ def main():
     for index, (cue, variations, sr, fn) in enumerate(cues):
         if args.only and not cue.startswith(args.only):
             continue
+        if cue.startswith("Gun_") and not args.synth_guns:
+            continue   # guns use real recordings: Tools/Audio/vectra_real_gun_sounds.py
         for v in range(variations):
             # fixed seeds: re-running gives the same files
             g = Gen(seed=(hash_name(cue) * 31 + v) & 0xFFFFFFFF, sr=sr)

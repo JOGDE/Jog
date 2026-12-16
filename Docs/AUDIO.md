@@ -66,6 +66,11 @@ Surfaces: Dirt, Grass, Rock, Gravel, Sand, Snow, Wood, Metal, Concrete, Water.
 
 ## Placeholder sounds
 
+**Guns** use real recordings (range and field recordings of real firearms, plus real nail guns, sparks,
+welders, bows, rockets) from CC0 sources on Freesound, cut per gun by `Tools/Audio/vectra_real_gun_sounds.py`.
+Sources and authors: `Audio/Placeholder/LICENSE.md`. Re-run that script after changing a gun's recipe.
+
+
 `Audio/Placeholder/` holds 618 WAVs for every cue below, synthesized from scratch by
 `Tools/Audio/vectra_make_placeholder_sounds.py` (CC0, no samples; see `Audio/Placeholder/LICENSE.md`).
 They are meant to make the game readable by ear now; Astra/Jonah can replace any of them later.
