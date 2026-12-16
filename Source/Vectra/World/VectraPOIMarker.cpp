@@ -103,6 +103,16 @@ int32 AVectraPOIMarker::GetMedCrateCount() const
 	return Tier >= 2 ? 1 : 0;
 }
 
+int32 AVectraPOIMarker::GetIndustrialCrateCount() const
+{
+	switch (Tier)
+	{
+	case 3:  return 2;
+	case 2:  return 3;
+	default: return 1;
+	}
+}
+
 void AVectraPOIMarker::GetVaultSpots(TArray<FVectraVaultSpot>& OutSpots) const
 {
 	OutSpots.Reset();

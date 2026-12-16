@@ -23,8 +23,12 @@ struct FVectraItemStack
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item")
 	int32 Loaded = 0;
 
+	/** Guns: attachments fitted, one byte per slot (sight, muzzle, magazine, grip). See Combat/VectraAttachmentTypes.h */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Item")
+	int32 Mods = 0;
+
 	bool IsEmpty() const { return ItemId.IsNone() || Quantity <= 0; }
-	void Clear() { ItemId = NAME_None; Quantity = 0; Loaded = 0; }
+	void Clear() { ItemId = NAME_None; Quantity = 0; Loaded = 0; Mods = 0; }
 
 	FVectraItemStack() {}
 	FVectraItemStack(FName InId, int32 InQuantity) : ItemId(InId), Quantity(InQuantity) {}
@@ -82,6 +86,13 @@ namespace VectraItems
 	VECTRA_API int32 GetMaxStack(FName Id);
 	VECTRA_API FText GetDisplayName(FName Id);
 	VECTRA_API FLinearColor GetColor(FName Id);
+
+	/**
+	 *  Loot rarity (Jonah's colour tiers): 0 Common white, 1 Uncommon blue, 2 Rare purple,
+	 *  3 Epic gold, 4 Legendary red. -1 = no rarity (resources, tools, building items)
+	 */
+	VECTRA_API int32 GetRarity(FName Id);
+	VECTRA_API FLinearColor GetRarityColor(int32 Rarity);
 
 	/** True if this item is a gun */
 	VECTRA_API bool IsWeapon(FName Id);

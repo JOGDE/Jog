@@ -145,6 +145,9 @@ private:
 
 public:
 
+	/** Set by gameplay code each frame on the local player: field of view is divided by this (1 = normal, 3 = a 3x scope) */
+	float CameraZoom = 1.f;
+
 	/** Returns the first person mesh **/
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
 

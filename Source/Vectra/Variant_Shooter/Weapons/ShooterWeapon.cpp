@@ -18,6 +18,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Combat/VectraGunTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 
 AShooterWeapon::AShooterWeapon()
 {
@@ -70,6 +71,7 @@ void AShooterWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME_CONDITION(AShooterWeapon, bUsesInventoryAmmo, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterWeapon, bReloading, COND_OwnerOnly);
 	DOREPLIFETIME(AShooterWeapon, GunItem);
+	DOREPLIFETIME(AShooterWeapon, GunMods);
 }
 
 void AShooterWeapon::OnRep_CurrentBullets()
@@ -80,14 +82,28 @@ void AShooterWeapon::OnRep_CurrentBullets()
 	}
 }
 
-void AShooterWeapon::ApplyGunStats(FName Item)
+void AShooterWeapon::ApplyGunStats(FName Item, int32 Mods)
 {
 	GunItem = Item;
+	GunMods = Mods;
+	AimZoom = 1.0f;
 
-	const FVectraGunStats* Stats = VectraGuns::Find(Item);
-	if (!Stats)
+	const FVectraGunStats* BaseStats = VectraGuns::Find(Item);
+	if (!BaseStats)
 	{
 		return;
+	}
+
+	// attachments tune the table numbers (recoil, damage, fire rate, magazine, reload, noise, zoom)
+	FVectraGunStats Tuned = *BaseStats;
+	float NoiseMul = 1.0f;
+	VectraAttachments::ApplyToStats(Mods, Tuned, AimZoom, NoiseMul);
+	const FVectraGunStats* Stats = &Tuned;
+
+	if (const AShooterWeapon* Defaults = GetClass()->GetDefaultObject<AShooterWeapon>())
+	{
+		ShotLoudness = Defaults->ShotLoudness * NoiseMul;
+		ShotNoiseRange = Defaults->ShotNoiseRange * NoiseMul;
 	}
 
 	MagazineSize = Stats->MagazineSize;
@@ -107,7 +123,7 @@ void AShooterWeapon::ApplyGunStats(FName Item)
 
 void AShooterWeapon::OnRep_GunItem()
 {
-	ApplyGunStats(GunItem);
+	ApplyGunStats(GunItem, GunMods);
 	if (WeaponOwner)
 	{
 		WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);

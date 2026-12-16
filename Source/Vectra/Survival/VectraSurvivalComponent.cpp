@@ -3,6 +3,7 @@
 #include "Survival/VectraSurvivalComponent.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraItemTypes.h"
+#include "Combat/VectraShieldTypes.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/World.h"
 #include "ShooterCharacter.h"
@@ -36,11 +37,29 @@ const FVectraConsumable* UVectraSurvivalComponent::GetConsumable(FName Item)
 		return X;
 	};
 
+	auto S = [](const TCHAR* Id, float Shield, float Secs, float Cooldown)
+	{
+		FVectraConsumable X;
+		X.Item = FName(Id);
+		X.Shield = Shield;
+		X.ShieldSeconds = Secs;
+		X.UseCooldown = Cooldown;
+		return X;
+	};
+
 	static const TArray<FVectraConsumable> Table = {
 		//  item                 instant  over  secs  cal   water  cooldown
-		C(TEXT("bandage"),          5.f, 10.f, 4.f,   0.f,   0.f,  2.0f),
-		C(TEXT("medical_syringe"), 15.f, 20.f, 5.f,   0.f,   0.f,  2.5f),
-		C(TEXT("trauma_kit"),      30.f, 40.f, 8.f,   0.f,   0.f,  5.0f),
+		// Jonah's loot design: Cloth Wrap Bandage 25 over 3 s, Adrenaline Pen 40, Medkit-Nano 100 now,
+		// Phoenix Injector full heal and full shield over 6 s
+		C(TEXT("bandage"),          0.f, 25.f, 3.f,   0.f,   0.f,  3.0f),
+		C(TEXT("medical_syringe"), 25.f, 15.f, 3.f,   0.f,   0.f,  2.5f),
+		C(TEXT("trauma_kit"),     100.f,  0.f, 0.f,   0.f,   0.f,  5.0f),
+		[&]() { FVectraConsumable X = C(TEXT("phoenix_injector"), 0.f, 100.f, 6.f, 100.f, 50.f, 6.0f); X.Shield = 150.f; X.ShieldSeconds = 6.f; return X; }(),
+		// shields (Jonah's loot design): need a shield chest piece worn; 150 fills any vest
+		//  item                    shield  secs  cooldown
+		S(TEXT("scrap_battery"),       25.f, 3.f, 3.0f),
+		S(TEXT("shield_cell_bundle"),  50.f, 4.f, 4.0f),
+		S(TEXT("overcharge_core"),    150.f, 5.f, 5.0f),
 		C(TEXT("can_of_beans"),     0.f,  5.f, 5.f, 150.f,  15.f,  1.5f),
 		C(TEXT("granola_bar"),      0.f,  3.f, 3.f,  80.f,   0.f,  1.0f),
 		C(TEXT("field_ration"),     0.f,  8.f, 6.f, 300.f,  40.f,  2.0f),
@@ -117,9 +136,19 @@ void UVectraSurvivalComponent::ServerUseHeld_Implementation()
 	const bool bWantsFood = Use->Calories > 0.f && Calories < MaxCalories - 5.f;
 	const bool bWantsWater = Use->Water > 0.f && Water < MaxWater - 5.f;
 	const bool bHeals = Use->InstantHeal + Use->HealOverTime > 0.f;
-	if (!(bHeals && bHurt) && !bWantsFood && !bWantsWater)
+	const float MaxShield = VectraShields::GetMaxShield(Character->GetWearInventory());
+	const bool bWantsShield = Use->Shield > 0.f && MaxShield > 0.f
+		&& VectraShields::GetShield(Character->GetWearInventory()) + ShieldPool < MaxShield - 0.5f;
+	if (!(bHeals && bHurt) && !bWantsFood && !bWantsWater && !bWantsShield)
 	{
-		Character->ClientNotice(TEXT("You don't need that right now"));
+		if (Use->Shield > 0.f && !bHeals && MaxShield <= 0.f)
+		{
+			Character->ClientNotice(TEXT("Wear a vest to hold a shield"));
+		}
+		else
+		{
+			Character->ClientNotice(TEXT("You don't need that right now"));
+		}
 		return;
 	}
 
@@ -144,6 +173,14 @@ void UVectraSurvivalComponent::ServerUseHeld_Implementation()
 		HealRate = FMath::Max(HealRate, Use->HealOverTime * Scale / Use->HealSeconds);
 	}
 
+	// shields charge up over a few seconds, like Apex cells and batteries (no healing multiplier)
+	if (Use->Shield > 0.f && MaxShield > 0.f)
+	{
+		const float Secs = FMath::Max(0.1f, Use->ShieldSeconds);
+		ShieldPool = FMath::Min(ShieldPool + Use->Shield, MaxShield);
+		ShieldRate = FMath::Max(ShieldRate, Use->Shield / Secs);
+	}
+
 	Character->ClientNotice(FString::Printf(TEXT("Used %s"), *VectraItems::GetDisplayName(Item).ToString()));
 }
 
@@ -151,6 +188,8 @@ void UVectraSurvivalComponent::SetValues(float InCalories, float InWater)
 {
 	Calories = FMath::Clamp(InCalories, 0.f, MaxCalories);
 	Water = FMath::Clamp(InWater, 0.f, MaxWater);
+	HealPool = HealRate = 0.f;
+	ShieldPool = ShieldRate = 0.f;
 }
 
 void UVectraSurvivalComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -158,6 +197,12 @@ void UVectraSurvivalComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	AShooterCharacter* Character = GetCharacter();
+	if (Character && Character->IsDead())
+	{
+		// nothing carries over to the next life
+		HealPool = HealRate = 0.f;
+		ShieldPool = ShieldRate = 0.f;
+	}
 	if (!Character || !Character->HasAuthority() || Character->IsDead() || Character->IsDowned() || !Character->IsPlayerControlled())
 	{
 		return;
@@ -177,6 +222,19 @@ void UVectraSurvivalComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		if (HealPool <= 0.f)
 		{
 			HealRate = 0.f;
+		}
+	}
+
+	// shield charging from batteries, cells and cores. Stops if the vest comes off or is full
+	if (ShieldPool > 0.f)
+	{
+		const float Step = FMath::Min(ShieldPool, ShieldRate * DeltaTime);
+		const float Added = VectraShields::AddShield(Character->GetWearInventory(), Step);
+		ShieldPool = Added > 0.f ? ShieldPool - Step : 0.f;
+		if (ShieldPool <= 0.f)
+		{
+			ShieldPool = 0.f;
+			ShieldRate = 0.f;
 		}
 	}
 

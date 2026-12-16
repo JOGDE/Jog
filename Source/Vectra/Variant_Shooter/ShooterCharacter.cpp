@@ -4,6 +4,8 @@
 #include "ShooterCharacter.h"
 #include "Combat/VectraCharge.h"
 #include "Combat/VectraRaidTypes.h"
+#include "Combat/VectraShieldTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 #include "Defense/VectraAutoSentry.h"
 #include "World/VectraEventManager.h"
 #include "World/VectraCargoAirship.h"
@@ -58,6 +60,7 @@
 #include "ShooterProjectile.h"
 #include "Engine/DamageEvents.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 
 AShooterCharacter::AShooterCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -101,6 +104,12 @@ void AShooterCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(AShooterCharacter, bDowned);
 	DOREPLIFETIME(AShooterCharacter, DownedHealth);
 	DOREPLIFETIME(AShooterCharacter, ReviveProgress);
+	DOREPLIFETIME(AShooterCharacter, FinishProgress);
+	DOREPLIFETIME(AShooterCharacter, ReviveKind);
+	DOREPLIFETIME(AShooterCharacter, bBeingFinished);
+	DOREPLIFETIME(AShooterCharacter, BleedOutSeconds);
+	DOREPLIFETIME(AShooterCharacter, HelpTarget);
+	DOREPLIFETIME(AShooterCharacter, bHelpIsFinish);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, RespawnOptions, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, PendingInviteFrom, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AShooterCharacter, TeamPings, COND_OwnerOnly);
@@ -184,10 +193,23 @@ void AShooterCharacter::Tick(float DeltaSeconds)
 			CreateGameHUD();
 		}
 
+		TickAimZoom();
+
 		// first person arms animation for the current weapon
 		if (CurrentWeapon && GetFirstPersonMesh()->GetAnimClass() != CurrentWeapon->GetFirstPersonAnimInstanceClass())
 		{
 			GetFirstPersonMesh()->SetAnimInstanceClass(CurrentWeapon->GetFirstPersonAnimInstanceClass());
+		}
+
+		// let go of E automatically when the one we're holding on got up, died or is out of reach
+		if (AShooterCharacter* Held = LocalHoldTarget.Get())
+		{
+			const bool bStillValid = !IsDead() && Held->IsDowned() && !Held->IsDead() &&
+				(Held == this || (!IsDowned() && FVector::DistSquared(Held->GetActorLocation(), GetActorLocation()) < FMath::Square(300.0f)));
+			if (!bStillValid)
+			{
+				DoInteractReleased();
+			}
 		}
 
 		InteractTraceCooldown -= DeltaSeconds;
@@ -255,6 +277,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 		// Looting
 		EnsureInventoryInput();
 		EnhancedInputComponent->BindAction(VectraInteractAction, ETriggerEvent::Started, this, &AShooterCharacter::DoInteract);
+		EnhancedInputComponent->BindAction(VectraInteractAction, ETriggerEvent::Completed, this, &AShooterCharacter::DoInteractReleased);
 		EnhancedInputComponent->BindAction(VectraInventoryAction, ETriggerEvent::Started, this, &AShooterCharacter::DoToggleInventory);
 
 		for (int32 i = 0; i < VectraHotbarActions.Num(); ++i)
@@ -264,6 +287,7 @@ void AShooterCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 
 		// Building
 		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildCycle);
+		EnhancedInputComponent->BindAction(VectraBuildCycleAction, ETriggerEvent::Completed, this, &AShooterCharacter::DoAimReleased);
 		EnhancedInputComponent->BindAction(VectraBuildRotateAction, ETriggerEvent::Started, this, &AShooterCharacter::DoBuildRotate);
 
 		// Characters, locks and teams
@@ -302,10 +326,22 @@ float AShooterCharacter::TakeDamage(float Damage, struct FDamageEvent const& Dam
 		DownedHealth -= Damage * 100.0f / MaxHP;
 		if (DownedHealth <= 0.0f)
 		{
+			UE_LOG(LogVectra, Log, TEXT("Downed: %s killed while down"), *GetName());
 			CurrentHP = 0.0f;
 			Die();
 		}
 		return Damage;
+	}
+
+	// the shield on your chest piece soaks it up first; only the overflow reaches health
+	if (WearInventory && MaxHP > 0.0f)
+	{
+		const float HPScale = MaxHP / 100.0f;
+		Damage = VectraShields::AbsorbDamage(WearInventory, Damage / HPScale) * HPScale;
+		if (Damage <= 0.0f)
+		{
+			return 0.0f;
+		}
 	}
 
 	// Reduce HP
@@ -377,6 +413,12 @@ void AShooterCharacter::DoMove(float Right, float Forward)
 		return;
 	}
 
+	// holding E on a downed player (or picking yourself up): stand still, like Apex
+	if (IsHoldingRevive())
+	{
+		return;
+	}
+
 	// only route inputs if the character is not dead
 	if (!IsDead())
 	{
@@ -395,8 +437,8 @@ void AShooterCharacter::DoJumpStart()
 		return;
 	}
 
-	// only route inputs if the character is not dead
-	if (!IsDead())
+	// only route inputs if the character is not dead (and not kneeling over someone)
+	if (!IsDead() && !IsHoldingRevive())
 	{
 		Super::DoJumpStart();
 	}
@@ -427,7 +469,7 @@ void AShooterCharacter::DoStartFiring()
 		return;
 	}
 
-	if (IsDead() || IsDowned() || IsAnyWindowOpen())
+	if (IsDead() || IsDowned() || IsAnyWindowOpen() || IsHoldingRevive())
 	{
 		return;
 	}
@@ -759,11 +801,12 @@ void AShooterCharacter::Die()
 
 	// make sure everyone sees us dead, even when we bled out while downed
 	CurrentHP = FMath::Min(CurrentHP, 0.0f);
+	StopHelping();
 	if (bDowned)
 	{
+		ClearReviver();
+		ClearFinisher();
 		bDowned = false;
-		Reviver = nullptr;
-		ReviveProgress = 0.0f;
 		OnRep_Downed();
 	}
 
@@ -1049,8 +1092,16 @@ void AShooterCharacter::UpdateInteractFocus()
 	const IVectraInteractable* Interactable = Cast<IVectraInteractable>(Target);
 	InteractPromptText = Interactable ? Interactable->GetInteractPrompt() : FText::GetEmpty();
 
-	// a downed player in front of you can be picked up; a sleeping one shows their name
+	// a downed player in front of you can be picked up (or finished); a sleeping one shows their name
 	FocusedDowned = nullptr;
+	if (AShooterCharacter* Held = LocalHoldTarget.Get())
+	{
+		if (Held != this)
+		{
+			FocusedDowned = Held;
+		}
+		return;
+	}
 	if (!Target && !IsDead() && !IsDowned() && !bInventoryOpen)
 	{
 		const FVector View = GetPawnViewLocation();
@@ -1071,7 +1122,9 @@ void AShooterCharacter::UpdateInteractFocus()
 				if (Other->IsDowned())
 				{
 					FocusedDowned = Other;
-					InteractPromptText = FText::FromString(FString::Printf(TEXT("[E] Pick up %s  (stay close)"), *OtherName));
+					InteractPromptText = FText::FromString(AreTeammates(this, Other)
+						? FString::Printf(TEXT("[Hold E] Pick up %s"), *OtherName)
+						: FString::Printf(TEXT("[Hold E] Finish %s"), *OtherName));
 				}
 				else
 				{
@@ -1109,8 +1162,14 @@ void AShooterCharacter::DoInteract()
 		return;
 	}
 
+	// downed: hold E to pick yourself up with a Quantum Suture Kit
 	if (IsDowned())
 	{
+		if (HasSutureKit())
+		{
+			LocalHoldTarget = this;
+			ServerStartRevive(this);
+		}
 		return;
 	}
 
@@ -1120,7 +1179,19 @@ void AShooterCharacter::DoInteract()
 	}
 	else if (FocusedDowned.IsValid())
 	{
+		// hold E: teammates get picked up, enemies get finished
+		LocalHoldTarget = FocusedDowned;
+		DoStopFiring();
 		ServerStartRevive(FocusedDowned.Get());
+	}
+}
+
+void AShooterCharacter::DoInteractReleased()
+{
+	if (LocalHoldTarget.IsValid())
+	{
+		LocalHoldTarget = nullptr;
+		ServerStopRevive();
 	}
 }
 
@@ -1292,6 +1363,11 @@ void AShooterCharacter::HandleInventorySlotClicked(UVectraInventoryComponent* Sl
 		if (!ContainerInventory && VectraArmor::Find(SlotInventory->GetSlot(Index).ItemId))
 		{
 			ServerEquipArmor(Index);
+		}
+		// an attachment goes on the gun in your hand
+		else if (!ContainerInventory && VectraAttachments::Find(SlotInventory->GetSlot(Index).ItemId))
+		{
+			ServerFitAttachment(Index);
 		}
 		else if (ContainerInventory)
 		{
@@ -1504,7 +1580,9 @@ void AShooterCharacter::RefreshEquippedWeapon()
 
 	if (WantedClass && WantedClass->IsChildOf(AShooterWeapon::StaticClass()))
 	{
-		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot || CurrentWeapon->GetGunItem() != WantedItem;
+		const int32 WantedMods = Inventory->GetSlot(SelectedHotbarSlot).Mods;
+		const bool bSwitching = !CurrentWeapon || CurrentWeapon->GetClass() != WantedClass || EquippedSlot != SelectedHotbarSlot || CurrentWeapon->GetGunItem() != WantedItem
+			|| CurrentWeapon->GetGunMods() != WantedMods;
 		if (!CurrentWeapon || CurrentWeapon->GetClass() != WantedClass)
 		{
 			EquipWeaponClass(WantedClass);
@@ -1516,7 +1594,7 @@ void AShooterCharacter::RefreshEquippedWeapon()
 			GetWorldTimerManager().ClearTimer(ReloadTimer);
 			CurrentWeapon->SetReloading(false);
 			EquippedSlot = SelectedHotbarSlot;
-			CurrentWeapon->ApplyGunStats(WantedItem);   // magazine, fire rate, damage and recoil pattern of this gun
+			CurrentWeapon->ApplyGunStats(WantedItem, WantedMods);   // magazine, fire rate, damage and recoil pattern of this gun, plus its attachments
 			CurrentWeapon->SetInventoryAmmo(Inventory->GetSlot(SelectedHotbarSlot).Loaded);
 		}
 	}
@@ -1612,10 +1690,34 @@ void AShooterCharacter::DoBuildCycle()
 		return;
 	}
 
+	// right mouse with a gun out aims down the sight (attachments set the zoom)
+	if (CurrentWeapon && !bInventoryOpen && !IsDead() && !IsDowned())
+	{
+		bAimHeld = true;
+		return;
+	}
+
 	if (BuildComponent && !bInventoryOpen)
 	{
 		BuildComponent->HandleCycle();
 	}
+}
+
+void AShooterCharacter::DoAimReleased()
+{
+	bAimHeld = false;
+}
+
+void AShooterCharacter::TickAimZoom()
+{
+	const bool bAiming = bAimHeld && CurrentWeapon && !bInventoryOpen && !IsDead() && !IsDowned();
+	if (!bAiming)
+	{
+		bAimHeld = false;
+	}
+
+	// iron sights give a little zoom; a sight or scope gives its own. AVectraCharacter::Tick applies it to the camera
+	CameraZoom = bAiming ? FMath::Max(1.15f, CurrentWeapon->GetAimZoom()) : 1.0f;
 }
 
 void AShooterCharacter::DoBuildRotate()
@@ -1751,6 +1853,16 @@ void AShooterCharacter::ClientSetRooted_Implementation(float Seconds)
 	}), Seconds, false);
 }
 
+void AShooterCharacter::ServerFitAttachment_Implementation(int32 Index)
+{
+	VectraAttachments::ServerAttach(this, Index);
+}
+
+void AShooterCharacter::ServerRemoveAttachment_Implementation(int32 ModSlot)
+{
+	VectraAttachments::ServerDetach(this, ModSlot);
+}
+
 void AShooterCharacter::ServerUseRaidItem_Implementation()
 {
 	VectraRaid::ServerUse(this);
@@ -1818,7 +1930,7 @@ void AShooterCharacter::ServerGiveRaidKit_Implementation()
 		{ TEXT("slab_wall"), TEXT("3") }, { TEXT("siege_gate"), TEXT("1") },
 		{ TEXT("spike_mat"), TEXT("2") }, { TEXT("jaw_snare"), TEXT("2") }, { TEXT("shock_cap_mine"), TEXT("2") },
 		{ TEXT("trip_trigger"), TEXT("1") }, { TEXT("sentinel_sentry"), TEXT("1") }, { TEXT("resonance_alarm"), TEXT("1") },
-		{ TEXT("phantom_cache"), TEXT("1") }, { TEXT("smg"), TEXT("1") }, { TEXT("pistol_ammo"), TEXT("128") },
+		{ TEXT("phantom_cache"), TEXT("1") }, { TEXT("buzzsaw_45"), TEXT("1") }, { TEXT("pistol_ammo"), TEXT("128") },
 		{ TEXT("shotgun_shells"), TEXT("32") }, { TEXT("metal_fragments"), TEXT("1000") }, { TEXT("hq_metal"), TEXT("100") },
 	};
 	for (const auto& Row : Kit)
@@ -1860,7 +1972,8 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("sulfur_ore"), 300);
 	Inventory->AddItem(TEXT("workbench1"), 1);
 	Inventory->AddItem(TEXT("furnace"), 1);
-	Inventory->AddItem(TEXT("rifle"), 1);
+	Inventory->AddItem(TEXT("apex_47"), 1);
+	Inventory->AddItem(TEXT("rifle_ap"), 90);
 	Inventory->AddItem(TEXT("rifle_ammo"), 120);
 	Inventory->AddItem(TEXT("pistol_ammo"), 60);
 	Inventory->AddItem(TEXT("shotgun_shells"), 32);
@@ -1875,6 +1988,7 @@ void AShooterCharacter::ServerGiveResources_Implementation()
 	Inventory->AddItem(TEXT("chip_mk1"), 1);
 	Inventory->AddItem(TEXT("chip_mk2"), 1);
 	Inventory->AddItem(TEXT("chip_mk3"), 1);
+	Inventory->AddItem(TEXT("drop_signal"), 1);
 	Inventory->AddItem(TEXT("road_sign_vest"), 1);
 	Inventory->AddItem(TEXT("wood_helmet"), 1);
 }
@@ -2064,17 +2178,85 @@ void AShooterCharacter::SetHealthDirect(float Value)
 //  Vectra: downed / revive
 // =====================================================================================
 
+const FName AShooterCharacter::SutureKitItem(TEXT("suture_kit"));
+
+namespace VectraDowned
+{
+	/** Test helper: 1 = anyone goes down (no team needed) and nobody bleeds out just because their team is down */
+	static TAutoConsoleVariable<int32> CVarDownedTest(
+		TEXT("Vectra.DownedTest"), 0,
+		TEXT("1 = every player gets knocked down instead of dying, even without a team (for testing revives/finishers)"));
+
+	/** Apex-style numbers (seconds, 100-HP scale) */
+	static constexpr float BaseBleedOutSeconds = 30.0f;
+	static constexpr float BleedOutStepSeconds = 10.0f;   // each quick re-knock bleeds out this much sooner
+	static constexpr float MinBleedOutSeconds = 10.0f;
+	static constexpr double QuickReknockWindow = 90.0;    // knocked again this soon after being picked up counts as "quick"
+	static constexpr float TeammateReviveSeconds = 5.0f;
+	static constexpr float SelfReviveSeconds = 8.0f;      // Quantum Suture Kit
+	static constexpr float SutureKitReviveBonus = 1.5f;   // a reviver carrying a Suture Kit picks you up this much faster
+	static constexpr float FinishSeconds = 3.0f;
+	static constexpr float ReviveHealthFraction = 0.3f;   // back up with 30 HP of 100
+	static constexpr float HelpRange = 300.0f;            // cm; let go if further than this
+}
+
+bool AShooterCharacter::AreTeammates(const AShooterCharacter* A, const AShooterCharacter* B)
+{
+	if (!A || !B)
+	{
+		return false;
+	}
+	if (A == B)
+	{
+		return true;
+	}
+
+	const AVectraWorldState* World = AVectraWorldState::Get(A);
+	const FString IdA = UVectraBuildingSubsystem::GetPlayerId(A);
+	const FString IdB = UVectraBuildingSubsystem::GetPlayerId(B);
+	const FVectraTeam* Team = World ? World->FindTeamOf(IdA) : nullptr;
+	return Team && !IdB.IsEmpty() && Team->Find(IdB) != nullptr;
+}
+
+bool AShooterCharacter::HasSutureKit() const
+{
+	return Inventory && Inventory->CountItem(SutureKitItem) > 0;
+}
+
+bool AShooterCharacter::HasStandingTeammate() const
+{
+	const AVectraWorldState* World = AVectraWorldState::Get(this);
+	const FVectraTeam* Team = World ? World->FindTeamOf(UVectraBuildingSubsystem::GetPlayerId(this)) : nullptr;
+	if (!Team || Team->Members.Num() < 2)
+	{
+		return false;
+	}
+
+	for (TActorIterator<AShooterCharacter> It(GetWorld()); It; ++It)
+	{
+		const AShooterCharacter* Mate = *It;
+		if (Mate == this || Mate->IsDead() || Mate->IsDowned() || Mate->IsSleeping() || !Mate->IsPlayerControlled())
+		{
+			continue;
+		}
+		if (Team->Find(UVectraBuildingSubsystem::GetPlayerId(Mate)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool AShooterCharacter::ShouldGoDowned() const
 {
-	// only players on a team get knocked down: solo players have nobody to pick them up
+	// players get knocked down only if someone can pick them up: a teammate still standing,
+	// or a Quantum Suture Kit in their own pockets. Otherwise a lethal hit kills, like before
 	if (!IsPlayerControlled() || bDowned)
 	{
 		return false;
 	}
 
-	const AVectraWorldState* World = AVectraWorldState::Get(this);
-	const FVectraTeam* Team = World ? World->FindTeamOf(UVectraBuildingSubsystem::GetPlayerId(this)) : nullptr;
-	return Team && Team->Members.Num() > 1;
+	return HasStandingTeammate() || HasSutureKit() || VectraDowned::CVarDownedTest.GetValueOnGameThread() != 0;
 }
 
 void AShooterCharacter::EnterDowned()
@@ -2085,18 +2267,40 @@ void AShooterCharacter::EnterDowned()
 		Drone->EndDrone();
 	}
 
+	// we were picking someone up (or finishing them): that stops
+	StopHelping();
+
+	// knocked again soon after being picked up: you bleed out faster each time (30 -> 20 -> 10 s)
+	const double Now = GetWorld()->GetTimeSeconds();
+	QuickDownCount = (Now - LastRevivedTime < VectraDowned::QuickReknockWindow) ? QuickDownCount + 1 : 0;
+	BleedOutSeconds = FMath::Max(VectraDowned::MinBleedOutSeconds, VectraDowned::BaseBleedOutSeconds - VectraDowned::BleedOutStepSeconds * QuickDownCount);
+
 	bDowned = true;
 	DownedHealth = 100.0f;
 	ReviveProgress = 0.0f;
+	FinishProgress = 0.0f;
+	ReviveKind = 0;
+	bBeingFinished = false;
 	Reviver = nullptr;
+	Finisher = nullptr;
 	CurrentHP = 1.0f;
+	NextTeamCheckTime = Now + 1.0;
+	UE_LOG(LogVectra, Log, TEXT("Downed: %s knocked down, bleed-out %.0f s (quick re-knock %d)"), *GetName(), BleedOutSeconds, QuickDownCount);
 
 	StopLooting();
 	HolsterWeapon();
 	OnRep_Downed();
+	OnRep_DownedAction();
 	ForceNetUpdate();
 
-	ClientNotice(TEXT("You're down! A teammate can pick you up"));
+	if (HasSutureKit())
+	{
+		ClientNotice(TEXT("You're down! Hold E to use your Quantum Suture Kit"));
+	}
+	else
+	{
+		ClientNotice(TEXT("You're down! A teammate can pick you up"));
+	}
 }
 
 void AShooterCharacter::OnRep_Downed()
@@ -2119,6 +2323,105 @@ void AShooterCharacter::OnRep_Downed()
 		bMapOpen = false;
 		TechTreeLevel = 0;
 	}
+
+	// got up or died: we're no longer holding E on ourselves
+	if (!bDowned && LocalHoldTarget.Get() == this)
+	{
+		LocalHoldTarget = nullptr;
+	}
+
+	BP_OnDownedChanged(bDowned);
+}
+
+void AShooterCharacter::OnRep_DownedAction()
+{
+	BP_OnDownedActionChanged(ReviveKind, bBeingFinished);
+}
+
+void AShooterCharacter::OnRep_HelpTarget()
+{
+	BP_OnHelpingDownedChanged(HelpTarget, bHelpIsFinish);
+}
+
+void AShooterCharacter::SetHelpTarget(AShooterCharacter* Target, bool bFinish)
+{
+	if (HelpTarget == Target && bHelpIsFinish == bFinish)
+	{
+		return;
+	}
+	HelpTarget = Target;
+	bHelpIsFinish = Target ? bFinish : false;
+	OnRep_HelpTarget();
+	ForceNetUpdate();
+}
+
+void AShooterCharacter::ClearReviver()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	AShooterCharacter* Helper = Reviver.Get();
+	Reviver = nullptr;
+	ReviveProgress = 0.0f;
+	if (ReviveKind != 0)
+	{
+		ReviveKind = 0;
+		OnRep_DownedAction();
+	}
+	if (Helper && Helper != this && Helper->HelpTarget == this)
+	{
+		Helper->SetHelpTarget(nullptr, false);
+	}
+}
+
+void AShooterCharacter::ClearFinisher()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	AShooterCharacter* Helper = Finisher.Get();
+	Finisher = nullptr;
+	FinishProgress = 0.0f;
+	if (bBeingFinished)
+	{
+		bBeingFinished = false;
+		OnRep_DownedAction();
+	}
+	if (Helper && Helper->HelpTarget == this)
+	{
+		Helper->SetHelpTarget(nullptr, false);
+	}
+}
+
+void AShooterCharacter::StopHelping()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	// picking ourselves up with a Suture Kit
+	if (Reviver.Get() == this)
+	{
+		ClearReviver();
+	}
+
+	if (AShooterCharacter* Target = HelpTarget)
+	{
+		if (Target->Reviver.Get() == this)
+		{
+			Target->ClearReviver();
+		}
+		if (Target->Finisher.Get() == this)
+		{
+			Target->ClearFinisher();
+		}
+	}
+	SetHelpTarget(nullptr, false);
 }
 
 void AShooterCharacter::TickDowned(float DeltaSeconds)
@@ -2128,14 +2431,57 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 		return;
 	}
 
+	const float RangeSq = FMath::Square(VectraDowned::HelpRange);
+
+	// an enemy holding E on us: when the bar fills, we're done
+	if (Finisher.IsValid() || bBeingFinished)
+	{
+		AShooterCharacter* Killer = Finisher.Get();
+		const bool bFinishing = Killer && !Killer->IsDead() && !Killer->IsDowned() && !Killer->IsSleeping() &&
+			FVector::DistSquared(Killer->GetActorLocation(), GetActorLocation()) < RangeSq;
+		if (bFinishing)
+		{
+			FinishProgress = FMath::Min(1.0f, FinishProgress + DeltaSeconds / VectraDowned::FinishSeconds);
+			if (FinishProgress >= 1.0f)
+			{
+				const APlayerState* PS = GetPlayerState();
+				Killer->ClientNotice(FString::Printf(TEXT("You finished %s"), PS ? *PS->GetPlayerName() : TEXT("them")));
+				ClientNotice(TEXT("You were finished off"));
+				UE_LOG(LogVectra, Log, TEXT("Downed: %s was finished by %s"), *GetName(), *Killer->GetName());
+				CurrentHP = 0.0f;
+				Die();
+				return;
+			}
+		}
+		else
+		{
+			ClearFinisher();
+		}
+	}
+
+	// someone (or our own Suture Kit) picking us up: the bleed-out pauses
 	AShooterCharacter* Helper = Reviver.Get();
-	const bool bHelping = Helper && !Helper->IsDead() && !Helper->IsDowned() &&
-		FVector::DistSquared(Helper->GetActorLocation(), GetActorLocation()) < FMath::Square(300.0f);
+	bool bHelping = false;
+	float ReviveSeconds = VectraDowned::TeammateReviveSeconds;
+	if (Helper == this)
+	{
+		bHelping = HasSutureKit();
+		ReviveSeconds = VectraDowned::SelfReviveSeconds;
+	}
+	else if (Helper)
+	{
+		bHelping = !Helper->IsDead() && !Helper->IsDowned() && !Helper->IsSleeping() &&
+			FVector::DistSquared(Helper->GetActorLocation(), GetActorLocation()) < RangeSq;
+		if (Helper->HasSutureKit())
+		{
+			ReviveSeconds /= VectraDowned::SutureKitReviveBonus;
+		}
+	}
 
 	if (bHelping)
 	{
-		// the bleed-out pauses while someone is picking you up
-		const float ReviveSeconds = 5.0f / FMath::Max(0.1f, UVectraAbilityComponent::GetReviveSpeedMultiplier(Helper));
+		// Patch picks people up twice as fast (and himself too)
+		ReviveSeconds /= FMath::Max(0.1f, UVectraAbilityComponent::GetReviveSpeedMultiplier(Helper));
 		ReviveProgress = FMath::Min(1.0f, ReviveProgress + DeltaSeconds / ReviveSeconds);
 		if (ReviveProgress >= 1.0f)
 		{
@@ -2144,16 +2490,31 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 		return;
 	}
 
-	// walked away: start over
-	if (Helper || ReviveProgress > 0.0f)
+	// let go or walked away: start over
+	if (Helper || ReviveProgress > 0.0f || ReviveKind != 0)
 	{
-		Reviver = nullptr;
-		ReviveProgress = 0.0f;
+		ClearReviver();
 	}
 
-	DownedHealth -= DeltaSeconds * (100.0f / 30.0f);
+	// nobody left standing to pick us up, and no kit of our own: the team is wiped, like Apex
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now >= NextTeamCheckTime)
+	{
+		NextTeamCheckTime = Now + 1.0;
+		if (!HasStandingTeammate() && !HasSutureKit() && VectraDowned::CVarDownedTest.GetValueOnGameThread() == 0)
+		{
+			ClientNotice(TEXT("Nobody is left to pick you up"));
+			UE_LOG(LogVectra, Log, TEXT("Downed: %s died, no teammate left standing"), *GetName());
+			CurrentHP = 0.0f;
+			Die();
+			return;
+		}
+	}
+
+	DownedHealth -= DeltaSeconds * (100.0f / FMath::Max(1.0f, BleedOutSeconds));
 	if (DownedHealth <= 0.0f)
 	{
+		UE_LOG(LogVectra, Log, TEXT("Downed: %s bled out (%.0f s bleed-out)"), *GetName(), BleedOutSeconds);
 		CurrentHP = 0.0f;
 		Die();
 	}
@@ -2161,17 +2522,30 @@ void AShooterCharacter::TickDowned(float DeltaSeconds)
 
 void AShooterCharacter::FinishRevive()
 {
-	if (AShooterCharacter* Helper = Reviver.Get())
+	AShooterCharacter* Helper = Reviver.Get();
+	if (Helper == this)
+	{
+		// the Suture Kit is used up
+		if (Inventory)
+		{
+			Inventory->RemoveItem(SutureKitItem, 1);
+		}
+		ClientNotice(TEXT("You patched yourself up"));
+	}
+	else if (Helper)
 	{
 		const APlayerState* PS = GetPlayerState();
 		Helper->ClientNotice(FString::Printf(TEXT("You picked up %s"), PS ? *PS->GetPlayerName() : TEXT("your teammate")));
 	}
 
+	UE_LOG(LogVectra, Log, TEXT("Downed: %s picked up by %s"), *GetName(), Helper ? *Helper->GetName() : TEXT("nobody"));
+	ClearReviver();
+	ClearFinisher();
+
 	bDowned = false;
 	DownedHealth = 0.0f;
-	ReviveProgress = 0.0f;
-	Reviver = nullptr;
-	CurrentHP = MaxHP * 0.3f;
+	LastRevivedTime = GetWorld()->GetTimeSeconds();
+	CurrentHP = MaxHP * VectraDowned::ReviveHealthFraction;
 	OnRep_Downed();
 	OnDamaged.Broadcast(CurrentHP / MaxHP);
 	ForceNetUpdate();
@@ -2179,22 +2553,82 @@ void AShooterCharacter::FinishRevive()
 
 void AShooterCharacter::ServerStartRevive_Implementation(AShooterCharacter* Target)
 {
-	if (!Target || Target == this || !Target->IsDowned() || IsDead() || IsDowned())
+	if (!Target || !Target->IsDowned() || Target->IsDead() || IsDead())
 	{
 		return;
 	}
 
-	if (FVector::DistSquared(Target->GetActorLocation(), GetActorLocation()) > FMath::Square(300.0f))
+	// downed, holding E: Quantum Suture Kit
+	if (Target == this)
+	{
+		if (!HasSutureKit())
+		{
+			ClientNotice(TEXT("You need a Quantum Suture Kit to get up on your own"));
+			return;
+		}
+		if (Reviver.IsValid())
+		{
+			return;
+		}
+		Reviver = this;
+		ReviveProgress = 0.0f;
+		ReviveKind = 2;
+		OnRep_DownedAction();
+		ForceNetUpdate();
+		ClientNotice(TEXT("Using your Quantum Suture Kit... keep holding E"));
+		return;
+	}
+
+	if (IsDowned() || FVector::DistSquared(Target->GetActorLocation(), GetActorLocation()) > FMath::Square(VectraDowned::HelpRange))
 	{
 		return;
 	}
 
-	// anyone can pick you up, but only teammates are told about you, so in practice it's your team
-	if (!Target->Reviver.IsValid())
+	// already holding E on someone else: let go of them first
+	if (HelpTarget && HelpTarget != Target)
 	{
+		StopHelping();
+	}
+
+	if (AreTeammates(this, Target))
+	{
+		// teammates pick you up
+		if (Target->Reviver.IsValid())
+		{
+			if (Target->Reviver.Get() != this)
+			{
+				ClientNotice(TEXT("Someone is already picking them up"));
+			}
+			return;
+		}
 		Target->Reviver = this;
-		ClientNotice(TEXT("Picking up... stay close"));
+		Target->ReviveProgress = 0.0f;
+		Target->ReviveKind = 1;
+		Target->OnRep_DownedAction();
+		Target->ForceNetUpdate();
+		SetHelpTarget(Target, false);
+		ClientNotice(TEXT("Picking up... keep holding E"));
 	}
+	else
+	{
+		// enemies finish you off
+		if (Target->Finisher.IsValid())
+		{
+			return;
+		}
+		Target->Finisher = this;
+		Target->FinishProgress = 0.0f;
+		Target->bBeingFinished = true;
+		Target->OnRep_DownedAction();
+		Target->ForceNetUpdate();
+		SetHelpTarget(Target, true);
+		Target->ClientNotice(TEXT("An enemy is finishing you!"));
+	}
+}
+
+void AShooterCharacter::ServerStopRevive_Implementation()
+{
+	StopHelping();
 }
 
 // =====================================================================================
@@ -2301,15 +2735,18 @@ void AShooterCharacter::ServerEquipArmor_Implementation(int32 Index)
 		return;
 	}
 
-	// swap with whatever is already worn there
-	FVectraItemStack Worn = WearInventory->GetSlot(Armor->WearSlot);
+	// swap with whatever is already worn there. Armor doesn't stack, so the two pieces just trade
+	// places, and each keeps its own Loaded value (a chest piece's shield charge stays with it)
+	const FVectraItemStack Worn = WearInventory->GetSlot(Armor->WearSlot);
 	FVectraItemStack One(Stack.ItemId, 1);
+	One.Loaded = Stack.Loaded;
 	WearInventory->SetSlot(Armor->WearSlot, One);
 
 	Stack.Quantity -= 1;
 	if (Stack.Quantity <= 0)
 	{
-		Stack.Clear();
+		Inventory->SetSlot(Index, Worn.IsEmpty() ? FVectraItemStack() : Worn);
+		return;
 	}
 	Inventory->SetSlot(Index, Stack);
 
@@ -2333,6 +2770,16 @@ void AShooterCharacter::ServerUnequipArmor_Implementation(int32 WearIndex)
 	const FVectraItemStack Worn = WearInventory->GetSlot(WearIndex);
 	if (Worn.IsEmpty())
 	{
+		return;
+	}
+
+	// single pieces move as they are, so a chest piece keeps its shield charge
+	if (Worn.Quantity == 1)
+	{
+		if (!UVectraInventoryComponent::TransferSlot(WearInventory, WearIndex, Inventory))
+		{
+			ClientNotice(TEXT("Inventory full"));
+		}
 		return;
 	}
 
@@ -2592,7 +3039,7 @@ void AShooterCharacter::DoTactical()
 		return;
 	}
 
-	if (IsDead() || IsDowned() || IsAnyWindowOpen())
+	if (IsDead() || IsDowned() || IsAnyWindowOpen() || IsHoldingRevive())
 	{
 		return;
 	}
@@ -3067,10 +3514,22 @@ void AShooterCharacter::EnterSleep(const FString& InPlayerId, const FString& InP
 		return;
 	}
 
+	// we were holding E on someone: let go
+	StopHelping();
+
 	SleeperId = InPlayerId;
 	SleeperName = InPlayerName;
 	bSleeping = true;
 	bGaveStarterKit = true;   // waking up doesn't hand out a second kit
+
+	// logging off while downed doesn't save you: you die on the spot, like a killed sleeper
+	// (no combat-logging; the sleeper id above makes Die() forget the save we just captured)
+	if (bDowned)
+	{
+		CurrentHP = 0.0f;
+		Die();
+		return;
+	}
 
 	// let go of anything that needs a player
 	if (AVectraReconDrone* Drone = PilotedDrone.Get())

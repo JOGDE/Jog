@@ -21,7 +21,7 @@ struct FVectraRecipe
 	float Seconds = 3.f;
 	FString Category;
 
-	/** 0 = everyone knows it. Otherwise it must be learned at a workbench for this much scrap */
+	/** 0 = everyone knows it. Otherwise it must be learned at a workbench for this much Flux-Core (item id "scrap") */
 	int32 BlueprintScrap = 0;
 };
 

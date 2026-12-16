@@ -13,6 +13,8 @@
 #include "Survival/VectraSurvivalComponent.h"
 #include "Combat/VectraAbilityComponent.h"
 #include "Combat/VectraHeroTypes.h"
+#include "Combat/VectraShieldTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 #include "Building/VectraLock.h"
 #include "Building/VectraBuildingPiece.h"
 #include "Building/VectraBuildingSubsystem.h"
@@ -349,6 +351,32 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 						[
 							WearGrid.ToSharedRef()
 						]
+
+						// attachments on the gun in your hand
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(3.f, 10.f, 0.f, 4.f))
+						[
+							SNew(STextBlock)
+							.Font(Font("Bold", 11))
+							.Text_Lambda([this]()
+							{
+								const UVectraInventoryComponent* Inv = Character.IsValid() ? Character->GetInventory() : nullptr;
+								const int32 Held = Character.IsValid() ? Character->GetSelectedHotbarSlot() : INDEX_NONE;
+								const FName Gun = (Inv && Inv->IsValidSlot(Held)) ? Inv->GetSlot(Held).ItemId : NAME_None;
+								if (!VectraItems::IsWeapon(Gun))
+								{
+									return FText::FromString(TEXT("ATTACHMENTS  -  hold a gun to see its slots"));
+								}
+								return FText::FromString(FString::Printf(TEXT("ATTACHMENTS on %s  -  click an attachment to fit it, click a slot to take it off"),
+									*VectraItems::GetDisplayName(Gun).ToString()));
+							})
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							MakeAttachmentRow()
+						]
 					]
 
 					// the container you're looting
@@ -594,17 +622,37 @@ void SVectraGameHUD::Construct(const FArguments& InArgs)
 				}
 				if (Character->IsDowned())
 				{
+					FString Line;
 					const float Revive = Character->GetReviveProgress();
-					return FText::FromString(Revive > 0.f
-						? FString::Printf(TEXT("BEING PICKED UP  %d%%"), FMath::RoundToInt(Revive * 100.f))
-						: FString::Printf(TEXT("DOWNED  -  bleeding out %d%%\nWait for a teammate"), FMath::RoundToInt(Character->GetDownedHealthPercent() * 100.f)));
-				}
-				if (const AShooterCharacter* Target = Character->GetFocusedDowned())
-				{
-					if (Target->GetReviveProgress() > 0.f)
+					const int32 Bleed = FMath::RoundToInt(Character->GetDownedHealthPercent() * 100.f);
+					const int32 SecondsLeft = FMath::CeilToInt(Character->GetDownedHealthPercent() * Character->GetBleedOutSeconds());
+					if (Revive > 0.f)
 					{
-						return FText::FromString(FString::Printf(TEXT("Picking up  %d%%"), FMath::RoundToInt(Target->GetReviveProgress() * 100.f)));
+						Line = Character->IsSelfReviving()
+							? FString::Printf(TEXT("PATCHING YOURSELF UP  %d%%"), FMath::RoundToInt(Revive * 100.f))
+							: FString::Printf(TEXT("BEING PICKED UP  %d%%"), FMath::RoundToInt(Revive * 100.f));
 					}
+					else if (Character->HasSutureKitLocal())
+					{
+						Line = FString::Printf(TEXT("DOWNED  -  bleeding out %d%% (%ds)\n[Hold E] Quantum Suture Kit"), Bleed, SecondsLeft);
+					}
+					else
+					{
+						Line = FString::Printf(TEXT("DOWNED  -  bleeding out %d%% (%ds)\nWait for a teammate"), Bleed, SecondsLeft);
+					}
+					if (Character->IsBeingFinished())
+					{
+						Line += FString::Printf(TEXT("\nBEING FINISHED  %d%%"), FMath::RoundToInt(Character->GetFinishProgress() * 100.f));
+					}
+					return FText::FromString(Line);
+				}
+				if (const AShooterCharacter* Target = Character->GetLocalHoldTarget())
+				{
+					const bool bMate = AShooterCharacter::AreTeammates(Character.Get(), Target);
+					const float Progress = bMate ? Target->GetReviveProgress() : Target->GetFinishProgress();
+					return FText::FromString(bMate
+						? FString::Printf(TEXT("Picking up  %d%%"), FMath::RoundToInt(Progress * 100.f))
+						: FString::Printf(TEXT("Finishing  %d%%"), FMath::RoundToInt(Progress * 100.f)));
 				}
 				return FText::GetEmpty();
 			})
@@ -821,6 +869,28 @@ TSharedRef<SWidget> SVectraGameHUD::MakeSlot(TWeakObjectPtr<UVectraInventoryComp
 			[
 				SNew(SOverlay)
 
+				// rarity strip along the bottom: white / blue / purple / gold / red (Jonah's loot tiers)
+				+ SOverlay::Slot()
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Bottom)
+				[
+					SNew(SBox)
+					.HeightOverride(3.f)
+					.Visibility_Lambda([GetStack]()
+					{
+						const FVectraItemStack Stack = GetStack();
+						return (!Stack.IsEmpty() && VectraItems::GetRarity(Stack.ItemId) >= 0) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+					})
+					[
+						SNew(SBorder)
+						.BorderImage(WhiteBrush())
+						.BorderBackgroundColor_Lambda([GetStack]()
+						{
+							return FSlateColor(VectraItems::GetRarityColor(VectraItems::GetRarity(GetStack().ItemId)));
+						})
+					]
+				]
+
 				// hotbar number
 				+ SOverlay::Slot()
 				.HAlign(HAlign_Left)
@@ -915,6 +985,68 @@ namespace VectraHUD
 	}
 }
 
+TSharedRef<SWidget> SVectraGameHUD::MakeAttachmentRow()
+{
+	using namespace VectraHUD;
+
+	TWeakObjectPtr<AShooterCharacter> Weak = Character;
+	auto HeldGun = [Weak]() -> FVectraItemStack
+	{
+		const UVectraInventoryComponent* Inv = Weak.IsValid() ? Weak->GetInventory() : nullptr;
+		const int32 Held = Weak.IsValid() ? Weak->GetSelectedHotbarSlot() : INDEX_NONE;
+		const FVectraItemStack Stack = (Inv && Inv->IsValidSlot(Held)) ? Inv->GetSlot(Held) : FVectraItemStack();
+		return VectraItems::IsWeapon(Stack.ItemId) ? Stack : FVectraItemStack();
+	};
+
+	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	for (int32 ModSlot = 0; ModSlot < VectraAttachments::NumSlots; ++ModSlot)
+	{
+		Row->AddSlot()
+		.AutoWidth()
+		.Padding(FMargin(3.f))
+		[
+			SNew(SBox)
+			.WidthOverride(118.f)
+			.HeightOverride(52.f)
+			[
+				SNew(SButton)
+				.IsEnabled_Lambda([HeldGun]() { return !HeldGun().IsEmpty(); })
+				.ButtonColorAndOpacity_Lambda([HeldGun, ModSlot]()
+				{
+					const FVectraItemStack Gun = HeldGun();
+					const FName Fitted = VectraAttachments::GetFitted(Gun.Mods, ModSlot);
+					return FSlateColor(Fitted.IsNone() ? EmptySlotColor : VectraItems::GetColor(Fitted));
+				})
+				.OnClicked_Lambda([Weak, ModSlot]()
+				{
+					if (Weak.IsValid())
+					{
+						Weak->ServerRemoveAttachment(ModSlot);
+					}
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock)
+					.Font(Font("Regular", 9))
+					.AutoWrapText(true)
+					.Text_Lambda([HeldGun, ModSlot]()
+					{
+						const FVectraItemStack Gun = HeldGun();
+						const FName Fitted = VectraAttachments::GetFitted(Gun.Mods, ModSlot);
+						const FString SlotName = VectraAttachments::GetSlotName(ModSlot);
+						if (Fitted.IsNone())
+						{
+							return FText::FromString(SlotName + TEXT("\n(empty)"));
+						}
+						return FText::FromString(SlotName + TEXT("\n") + VectraItems::GetDisplayName(Fitted).ToString());
+					})
+				]
+			]
+		];
+	}
+	return Row;
+}
+
 TSharedRef<SWidget> SVectraGameHUD::MakeStatusPanel()
 {
 	using namespace VectraHUD;
@@ -956,6 +1088,29 @@ TSharedRef<SWidget> SVectraGameHUD::MakeStatusPanel()
 			})
 		]
 
+		// shield (only while wearing a chest piece that holds one)
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
+		[
+			SNew(SBox)
+			.Visibility_Lambda([Weak]()
+			{
+				return (Weak.IsValid() && !Weak->IsDowned() && VectraShields::GetMaxShield(Weak->GetWearInventory()) > 0.f) ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+			})
+			[
+				MakeBar([Weak]()
+					{
+						const UVectraInventoryComponent* Wear = Weak.IsValid() ? Weak->GetWearInventory() : nullptr;
+						return VectraShields::GetShield(Wear) / FMath::Max(1.f, VectraShields::GetMaxShield(Wear));
+					},
+					FLinearColor(0.35f, 0.65f, 1.0f, 0.9f),
+					[Weak]()
+					{
+						const UVectraInventoryComponent* Wear = Weak.IsValid() ? Weak->GetWearInventory() : nullptr;
+						return FText::FromString(FString::Printf(TEXT("Shield  %d / %d"),
+							FMath::CeilToInt(VectraShields::GetShield(Wear)), FMath::RoundToInt(VectraShields::GetMaxShield(Wear))));
+					})
+			]
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin(0.f, 2.f))
 		[
 			MakeBar([Weak]() { return Weak.IsValid() ? Weak->GetHealth() / FMath::Max(1.f, Weak->GetMaxHealth()) : 0.f; },
@@ -1481,9 +1636,24 @@ TSharedRef<SWidget> SVectraGameHUD::MakeTechTree()
 				.ColorAndOpacity(FLinearColor(0.8f, 0.8f, 0.8f))
 				.Text(FText::FromString(TEXT("Each column is a branch: learn from the top down, in whichever branch you want first. Gold = ready to learn, green = learned, grey = learn the one above first.")))
 			]
+			// the Kinetic Forge tree now holds every epic and legendary gun, so let it scroll
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				Trees
+				SNew(SBox)
+				.MaxDesiredHeight(640.f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Vertical)
+					+ SScrollBox::Slot()
+					[
+						SNew(SScrollBox)
+						.Orientation(Orient_Horizontal)
+						+ SScrollBox::Slot()
+						[
+							Trees
+						]
+					]
+				]
 			]
 		];
 }

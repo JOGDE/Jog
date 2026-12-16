@@ -60,6 +60,27 @@ namespace VectraRaid
 			S.Scale = FVector(0.6f, 0.03f, 0.03f); S.Color = FLinearColor(0.95f, 0.45f, 0.1f);
 			Table.Add(S);
 
+			// grenades (Jonah's loot design): for fighting players, weak against walls
+			S = FVectraThrownStats();
+			S.Item = TEXT("slag_grenade");
+			S.Fuse = 3.f; S.Damage = 20.f; S.PlayerDamage = 80.f; S.Radius = 350.f; S.Speed = 1600.f;
+			S.Scale = FVector(0.14f); S.Color = FLinearColor(0.75f, 0.30f, 0.08f);
+			Table.Add(S);
+
+			S = FVectraThrownStats();
+			S.Item = TEXT("shock_grenade");
+			S.Fuse = 1.5f; S.Damage = 5.f; S.PlayerDamage = 35.f; S.Radius = 300.f; S.Speed = 1700.f; S.bSticks = true;
+			S.StunSeconds = 1.25f;
+			S.Scale = FVector(0.12f, 0.12f, 0.06f); S.Color = FLinearColor(0.30f, 0.65f, 1.0f);
+			Table.Add(S);
+
+			S = FVectraThrownStats();
+			S.Item = TEXT("thermite_cluster");
+			S.Fuse = 0.f; S.Radius = 260.f; S.Speed = 1500.f;
+			S.BurnSeconds = 8.f; S.BurnBuildingDps = 6.f; S.BurnPlayerDps = 18.f;
+			S.Scale = FVector(0.16f); S.Color = FLinearColor(1.0f, 0.55f, 0.10f);
+			Table.Add(S);
+
 			S = FVectraThrownStats();
 			S.Item = RocketItem;
 			S.Fuse = 8.f; S.Damage = 300.f; S.PlayerDamage = 85.f; S.Radius = 220.f; S.Speed = 3500.f;
@@ -99,6 +120,11 @@ namespace VectraRaid
 		Items.Add(MakeRaidItem(TEXT("apex_launcher"),   TEXT("Apex-Breacher Launcher"),   1, FLinearColor(0.35f, 0.38f, 0.30f)));
 		Items.Add(MakeRaidItem(TEXT("apex_rocket"),     TEXT("Apex-Breacher Rocket"),     3, FLinearColor(0.55f, 0.30f, 0.15f)));
 
+		// grenades (hold and click to throw, like the Slag-Flask)
+		Items.Add(MakeRaidItem(TEXT("slag_grenade"),    TEXT("Slag Grenade"),             5, FLinearColor(0.75f, 0.30f, 0.08f)));
+		Items.Add(MakeRaidItem(TEXT("shock_grenade"),   TEXT("Shock Grenade"),            5, FLinearColor(0.30f, 0.65f, 1.00f)));
+		Items.Add(MakeRaidItem(TEXT("thermite_cluster"),TEXT("Thermite Cluster"),         5, FLinearColor(1.00f, 0.55f, 0.10f)));
+
 		// fortifications, traps and defenses (placed like a box)
 		Items.Add(MakeRaidItem(TEXT("slab_wall"),       TEXT("Slab-Bastion High Wall"),  10, FLinearColor(0.55f, 0.55f, 0.52f)));
 		Items.Add(MakeRaidItem(TEXT("siege_gate"),      TEXT("Gantry Siege-Gate"),        1, FLinearColor(0.45f, 0.45f, 0.42f)));
@@ -136,6 +162,10 @@ namespace VectraRaid
 		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("blast_pack"),      1, 1,  8.f, { {TEXT("slag_flask"), 4}, {TEXT("rope"), 1}, {TEXT("cloth"), 10} }, 150));
 		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("apex_rocket"),     1, 3, 10.f, { {TEXT("gunpowder"), 200}, {TEXT("metal_pipe"), 2}, {TEXT("metal_fragments"), 50} }, 500));
 		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("apex_launcher"),   1, 3, 30.f, { {TEXT("hq_metal"), 40}, {TEXT("metal_pipe"), 4}, {TEXT("trigger_group"), 1} }, 750));
+
+		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("slag_grenade"),    1, 1,  4.f, { {TEXT("gunpowder"), 20}, {TEXT("metal_fragments"), 30}, {TEXT("cloth"), 2} }, 75));
+		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("shock_grenade"),   2, 2,  5.f, { {TEXT("gunpowder"), 10}, {TEXT("tech_trash"), 1}, {TEXT("metal_fragments"), 25} }, 150));
+		Recipes.Add(MakeRaidRecipe(TEXT("Explosives"), TEXT("thermite_cluster"),1, 2,  5.f, { {TEXT("sulfur"), 40}, {TEXT("charcoal"), 30}, {TEXT("metal_fragments"), 25}, {TEXT("cloth"), 5} }, 200));
 
 		Recipes.Add(MakeRaidRecipe(TEXT("Defense"), TEXT("slab_wall"),          1, 0, 10.f, { {TEXT("stone"), 500} }, 0));
 		Recipes.Add(MakeRaidRecipe(TEXT("Defense"), TEXT("spike_mat"),          1, 0,  6.f, { {TEXT("wood"), 300}, {TEXT("metal_fragments"), 75} }, 0));

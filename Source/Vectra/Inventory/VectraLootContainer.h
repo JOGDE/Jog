@@ -28,6 +28,8 @@ enum class EVectraContainerType : uint8
 	LockedCrate    UMETA(DisplayName="Cargo Crate (locked)"),
 	FoodCrate      UMETA(DisplayName="Food Crate"),
 	MedCrate       UMETA(DisplayName="Medical Crate"),
+	IndustrialCrate UMETA(DisplayName="Industrial Crate"),
+	AirdropCrate   UMETA(DisplayName="Airdrop Crate"),
 };
 
 /**

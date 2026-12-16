@@ -156,6 +156,34 @@ void AVectraThrownCharge::OnBounced(const FHitResult& Hit, const FVector& Impact
 	}
 }
 
+void AVectraThrownCharge::Explode()
+{
+	// Shock Grenade: everyone in the blast is locked up for a moment (the thrower too, like an arc grenade)
+	UWorld* World = GetWorld();
+	if (World && HasAuthority() && Thrown.StunSeconds > 0.f)
+	{
+		FCollisionObjectQueryParams Pawns;
+		Pawns.AddObjectTypesToQuery(ECC_Pawn);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraShock), false, this);
+		TArray<FOverlapResult> Overlaps;
+		World->OverlapMultiByObjectType(Overlaps, GetActorLocation(), FQuat::Identity, Pawns, FCollisionShape::MakeSphere(Thrown.Radius), Params);
+
+		TSet<AShooterCharacter*> Stunned;
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			AShooterCharacter* Player = Cast<AShooterCharacter>(Overlap.GetActor());
+			if (Player && !Stunned.Contains(Player) && !Player->IsDead())
+			{
+				Stunned.Add(Player);
+				Player->ClientSetRooted(Thrown.StunSeconds);
+				Player->ClientNotice(TEXT("Shocked!"));
+			}
+		}
+	}
+
+	Super::Explode();
+}
+
 void AVectraThrownCharge::StartBurning()
 {
 	SetLifeSpan(0.f);

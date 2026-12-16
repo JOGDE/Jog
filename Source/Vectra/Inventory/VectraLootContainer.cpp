@@ -70,6 +70,8 @@ void AVectraLootContainer::BeginPlay()
 	case EVectraContainerType::Barrel:        Inventory->NumSlots = 6; break;
 	case EVectraContainerType::FoodCrate:     Inventory->NumSlots = 6; break;
 	case EVectraContainerType::MedCrate:      Inventory->NumSlots = 6; break;
+	case EVectraContainerType::IndustrialCrate: Inventory->NumSlots = 12; break;
+	case EVectraContainerType::AirdropCrate:  Inventory->NumSlots = 18; break;
 	case EVectraContainerType::Furnace:       Inventory->NumSlots = 6; bDestroyWhenEmpty = false; break;
 	case EVectraContainerType::Storage:       bDestroyWhenEmpty = false; break;   // size set by the box itself
 	default:                                  Inventory->NumSlots = 12; break;
@@ -144,6 +146,16 @@ void AVectraLootContainer::ApplyLook()
 		Color = FLinearColor(0.80f, 0.80f, 0.80f); // white med box
 		break;
 
+	case EVectraContainerType::IndustrialCrate:
+		Scale = FVector(1.0f, 0.65f, 0.55f);
+		Color = FLinearColor(0.15f, 0.25f, 0.45f); // painted blue steel
+		break;
+
+	case EVectraContainerType::AirdropCrate:
+		Scale = FVector(1.2f, 1.2f, 0.9f);
+		Color = FLinearColor(0.85f, 0.10f, 0.08f); // legendary red
+		break;
+
 	default:
 		break;
 	}
@@ -173,6 +185,8 @@ FName AVectraLootContainer::GetLootTableId() const
 	case EVectraContainerType::LockedCrate:   return TEXT("cargo");
 	case EVectraContainerType::FoodCrate:     return TEXT("food_crate");
 	case EVectraContainerType::MedCrate:      return TEXT("med_crate");
+	case EVectraContainerType::IndustrialCrate: return TEXT("industrial");
+	case EVectraContainerType::AirdropCrate:  return TEXT("airdrop");
 	default:                                  return TEXT("crate");
 	}
 }
@@ -282,6 +296,12 @@ FText AVectraLootContainer::GetContainerTitle() const
 
 	case EVectraContainerType::MedCrate:
 		return FText::FromString(TEXT("Medical Crate"));
+
+	case EVectraContainerType::IndustrialCrate:
+		return FText::FromString(TEXT("Industrial Crate"));
+
+	case EVectraContainerType::AirdropCrate:
+		return FText::FromString(TEXT("Airdrop"));
 
 	case EVectraContainerType::DeathBag:
 		return OwnerName.IsEmpty()

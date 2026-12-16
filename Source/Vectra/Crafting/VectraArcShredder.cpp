@@ -2,6 +2,7 @@
 
 #include "Crafting/VectraArcShredder.h"
 #include "Crafting/VectraCraftingTypes.h"
+#include "Combat/VectraAttachmentTypes.h"
 #include "Crafting/VectraPropKit.h"
 #include "Inventory/VectraInventoryComponent.h"
 #include "Inventory/VectraItemTypes.h"
@@ -52,21 +53,46 @@ namespace VectraShred
 		return Table;
 	}
 
+	// Flux-Core that went into one of this item, counting the Flux-Core inside its crafted components
+	static float EmbeddedFluxCore(FName Item, int32 Depth = 0)
+	{
+		if (Item == TEXT("scrap"))
+		{
+			return 1.f;
+		}
+		const int32 RecipeIndex = VectraCrafting::FindRecipeFor(Item);
+		if (RecipeIndex == INDEX_NONE || Depth > 8)
+		{
+			return 0.f;
+		}
+		const FVectraRecipe& Recipe = VectraCrafting::GetRecipes()[RecipeIndex];
+		float Total = 0.f;
+		for (const FVectraRecipeCost& Cost : Recipe.Cost)
+		{
+			Total += Cost.Amount * EmbeddedFluxCore(Cost.Item, Depth + 1);
+		}
+		return Total / FMath::Max(1, Recipe.OutputAmount);
+	}
+
 	// Flux-Core on top of the half recipe for craftable guns and armor, by the bench they need
-	// (Jonah's rule: duplicate high-tier weapons give 25 / 50 / 100)
+	// (Jonah's rule: duplicate high-tier weapons give 25 / 50 / 100). Now that components can be crafted,
+	// the bonus is capped at 40% of the Flux-Core that went into the item, so craft -> shred always loses some
 	static int32 BonusFluxCore(const FVectraRecipe& Recipe)
 	{
 		if (Recipe.Category != TEXT("Weapons") && Recipe.Category != TEXT("Armor"))
 		{
 			return 0;
 		}
+		int32 Bonus = 0;
 		switch (Recipe.Workbench)
 		{
-		case 0:  return 2;
-		case 1:  return 10;
-		case 2:  return 25;
-		default: return 50;
+		case 0:  Bonus = 2; break;
+		case 1:  Bonus = 10; break;
+		case 2:  Bonus = 25; break;
+		default: Bonus = 50; break;
 		}
+		const int32 Cap = FMath::FloorToInt(EmbeddedFluxCore(Recipe.Output) * 0.4f);
+		return FMath::Min(Bonus, Cap);
 	}
 }
 
@@ -130,7 +156,7 @@ bool AVectraArcShredder::GetShredYield(FName Item, TArray<FVectraItemStack>& Out
 	}
 
 	const FVectraRecipe& Recipe = VectraCrafting::GetRecipes()[RecipeIndex];
-	static const TSet<FString> Shreddable = { TEXT("Weapons"), TEXT("Armor"), TEXT("Tools"), TEXT("Medical"), TEXT("Locks") };
+	static const TSet<FString> Shreddable = { TEXT("Weapons"), TEXT("Armor"), TEXT("Tools"), TEXT("Medical"), TEXT("Locks"), TEXT("Attachments"), TEXT("Shields") };
 	if (!Shreddable.Contains(Recipe.Category) || Recipe.OutputAmount != 1)
 	{
 		return false;
@@ -221,6 +247,14 @@ void AVectraArcShredder::ShredTick()
 		Yield.Add(FVectraItemStack(Ammo, Input.Loaded));
 	}
 
+	// ...and the attachments fitted to it
+	TArray<FName> Fitted;
+	VectraAttachments::GetFittedItems(Input.Mods, Fitted);
+	for (const FName& Part : Fitted)
+	{
+		Yield.Add(FVectraItemStack(Part, 1));
+	}
+
 	// everything has to fit in the bottom row, or nothing happens
 	const TArray<FVectraItemStack> Before = Inv->GetSlots();
 	const int32 First = InputSlots;
@@ -246,6 +280,7 @@ void AVectraArcShredder::ShredTick()
 
 	Input.Quantity -= 1;
 	Input.Loaded = 0;
+	Input.Mods = 0;
 	if (Input.Quantity <= 0)
 	{
 		Input.Clear();

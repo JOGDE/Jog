@@ -75,6 +75,9 @@ public:
 	int32 GetFoodCrateCount() const;
 	int32 GetMedCrateCount() const;
 
+	/** Industrial Crates (Jonah's Uncommon tier): 1 at tier 1, 3 at tier 2, 2 at tier 3 */
+	int32 GetIndustrialCrateCount() const;
+
 	/** Where this outpost's vaults go (local to the marker), so the blockout keeps those spots clear */
 	void GetVaultSpots(TArray<FVectraVaultSpot>& OutSpots) const;
 	float GetRadiusCm() const { return RadiusMeters * 100.f; }
