@@ -111,7 +111,13 @@ public:
 	virtual uint8 GetLockVisual() const override { return LockVisual; }
 
 	/** Fills a component with this piece type's grey-box boxes (also used by the placement preview) */
-	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen = false);
+	static void BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen = false, float SkirtDepth = 0.f);
+
+	/**
+	 *  Foundations on a slope: how much extra support (cm) to grow under the 4 m block so the low side
+	 *  meets the ground instead of floating. Traces the terrain (world static only), so every machine gets the same answer.
+	 */
+	static float ComputeSkirtDepth(const UWorld* World, const FTransform& PieceTransform);
 
 	// ---------- raid feedback ----------
 
@@ -174,6 +180,9 @@ protected:
 	UVectraInventoryComponent* UpkeepInventory;
 
 	void RebuildVisuals();
+
+	/** Foundation only: extra support under the block (set at BeginPlay) */
+	float SkirtDepth = 0.f;
 	void ApplyDoorState();
 
 	UPROPERTY(VisibleAnywhere, Category="Components")

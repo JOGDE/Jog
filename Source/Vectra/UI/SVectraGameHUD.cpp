@@ -2025,14 +2025,18 @@ int32 SVectraGameHUD::PaintBuildWheel(const FGeometry& AllottedGeometry, FSlateW
 		return LayerId;
 	}
 
-	const TArray<EVectraPieceType>& Order = UVectraBuildComponent::GetPieceOrder();
-	const int32 Count = Order.Num();
+	// the building plan's piece wheel or the hammer's grade wheel: same drawing, options from the component
+	const int32 Count = Build->GetWheelCount();
+	if (Count <= 0)
+	{
+		return LayerId;
+	}
 	const int32 Hover = Build->GetWheelHover();
-	const int32 Current = Build->GetPieceIndex();
+	const bool bHammer = Build->IsHammerWheel();
 
 	const FVector2f Size = FVector2f(AllottedGeometry.GetLocalSize());
 	const FVector2f Centre = Size * 0.5f;
-	const float Radius = FMath::Min(330.f, FMath::Min(Size.X, Size.Y) * 0.38f);
+	const float Radius = FMath::Min(Count <= 6 ? 190.f : 330.f, FMath::Min(Size.X, Size.Y) * 0.38f);
 	const float TileW = 118.f;
 	const float TileH = 56.f;
 
@@ -2077,60 +2081,40 @@ int32 SVectraGameHUD::PaintBuildWheel(const FGeometry& AllottedGeometry, FSlateW
 		return Best == INDEX_NONE ? Name : Name.Left(Best) + TEXT("\n") + Name.Mid(Best + 1);
 	};
 
-	// colour strip per kind of piece (placeholder until Astra styles it, #17)
-	auto GroupColor = [](EVectraPieceType Type) -> FLinearColor
-	{
-		switch (Type)
-		{
-		case EVectraPieceType::Foundation:
-		case EVectraPieceType::Floor:
-		case EVectraPieceType::FloorFrame:
-		case EVectraPieceType::Roof:
-		case EVectraPieceType::Stairs:
-			return FLinearColor(0.25f, 0.55f, 0.95f, 1.f);   // floors and levels
-		case EVectraPieceType::Door:
-		case EVectraPieceType::DoubleDoor:
-		case EVectraPieceType::GarageDoor:
-		case EVectraPieceType::WindowBars:
-			return FLinearColor(0.95f, 0.55f, 0.15f, 1.f);   // doors and defences
-		case EVectraPieceType::ToolCupboard:
-			return FLinearColor(0.35f, 0.85f, 0.40f, 1.f);   // base claim
-		default:
-			return FLinearColor(0.75f, 0.75f, 0.75f, 1.f);   // walls
-		}
-	};
-
 	// dim the world behind the wheel
 	DrawBox(BackLayer, 0.f, 0.f, Size.X, Size.Y, FLinearColor(0.f, 0.f, 0.f, 0.35f));
 
 	const float Step = 2.f * PI / Count;
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const EVectraPieceType Type = Order[i];
 		const float Angle = Step * i;   // 0 = top, clockwise
 		const FVector2f TileCentre = Centre + FVector2f(FMath::Sin(Angle), -FMath::Cos(Angle)) * Radius;
 		const float X = TileCentre.X - TileW * 0.5f;
 		const float Y = TileCentre.Y - TileH * 0.5f;
 
 		bool bAffordable = false;
-		Build->GetPieceCostText(Type, bAffordable);
+		Build->GetWheelCost(i, bAffordable);
+		const bool bEnabled = Build->IsWheelOptionEnabled(i);
 
-		const bool bHover = i == Hover;
-		const bool bCurrent = i == Current;
+		const bool bHover = i == Hover && bEnabled;
+		const bool bCurrent = Build->IsWheelOptionCurrent(i);
 		const float Grow = bHover ? 6.f : 0.f;
 
 		const FLinearColor TileColor = bHover ? FLinearColor(0.85f, 0.65f, 0.15f, 0.95f)
-			: bCurrent ? FLinearColor(0.18f, 0.32f, 0.20f, 0.90f) : PanelColor;
+			: bCurrent ? FLinearColor(0.18f, 0.32f, 0.20f, 0.90f)
+			: bEnabled ? PanelColor : FLinearColor(0.02f, 0.02f, 0.02f, 0.45f);
 		DrawBox(TileLayer, X - Grow, Y - Grow, TileW + Grow * 2.f, TileH + Grow * 2.f, TileColor);
-		DrawBox(TileLayer, X - Grow, Y - Grow, 5.f, TileH + Grow * 2.f, GroupColor(Type));
+		DrawBox(TileLayer, X - Grow, Y - Grow, 5.f, TileH + Grow * 2.f, Build->GetWheelGroupColor(i));
 
-		const FString Name = WrapName(VectraBuild::GetPieceName(Type).ToString());
-		const FLinearColor NameColor = bHover ? FLinearColor::Black : (bAffordable ? FLinearColor::White : FLinearColor(1.f, 0.45f, 0.4f, 1.f));
+		const FString Name = WrapName(Build->GetWheelLabel(i));
+		const FLinearColor NameColor = bHover ? FLinearColor::Black
+			: !bEnabled ? FLinearColor(0.45f, 0.45f, 0.45f, 1.f)
+			: (bAffordable ? FLinearColor::White : FLinearColor(1.f, 0.45f, 0.4f, 1.f));
 		const float NameH = float(Measure->Measure(Name, NameFont).Y);
 		DrawCentredText(TextLayer, Name, NameFont, TileCentre.X + 2.f, TileCentre.Y - NameH * 0.5f - (bCurrent ? 6.f : 0.f), NameColor);
 		if (bCurrent)
 		{
-			DrawCentredText(TextLayer, TEXT("in hand"), SmallFont, TileCentre.X + 2.f, TileCentre.Y + NameH * 0.5f - 4.f, bHover ? FLinearColor::Black : FLinearColor(0.6f, 1.f, 0.6f, 1.f));
+			DrawCentredText(TextLayer, bHammer ? TEXT("now") : TEXT("in hand"), SmallFont, TileCentre.X + 2.f, TileCentre.Y + NameH * 0.5f - 4.f, bHover ? FLinearColor::Black : FLinearColor(0.6f, 1.f, 0.6f, 1.f));
 		}
 	}
 
@@ -2138,15 +2122,23 @@ int32 SVectraGameHUD::PaintBuildWheel(const FGeometry& AllottedGeometry, FSlateW
 	const float Inner = 125.f;
 	DrawBox(TileLayer, Centre.X - Inner, Centre.Y - 44.f, Inner * 2.f, 88.f, PanelColor);
 
-	const int32 Shown = Hover != INDEX_NONE ? Hover : Current;
-	if (Order.IsValidIndex(Shown))
+	int32 Shown = Hover;
+	for (int32 i = 0; Shown == INDEX_NONE && i < Count; ++i)
+	{
+		if (Build->IsWheelOptionCurrent(i))
+		{
+			Shown = i;
+		}
+	}
+	if (Shown != INDEX_NONE)
 	{
 		bool bAffordable = false;
-		const FString Cost = Build->GetPieceCostText(Order[Shown], bAffordable);
-		DrawCentredText(TextLayer, VectraBuild::GetPieceName(Order[Shown]).ToString(), TitleFont, Centre.X, Centre.Y - 38.f, FLinearColor::White);
+		const FString Cost = Build->GetWheelCost(Shown, bAffordable);
+		DrawCentredText(TextLayer, Build->GetWheelLabel(Shown), TitleFont, Centre.X, Centre.Y - 38.f, FLinearColor::White);
 		DrawCentredText(TextLayer, Cost, SmallFont, Centre.X, Centre.Y - 10.f, bAffordable ? FLinearColor(0.8f, 0.8f, 0.8f, 1.f) : FLinearColor(1.f, 0.45f, 0.4f, 1.f));
 	}
-	DrawCentredText(TextLayer, Hover != INDEX_NONE ? TEXT("Release to pick") : TEXT("Move the mouse to a piece"), SmallFont, Centre.X, Centre.Y + 18.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
+	DrawCentredText(TextLayer, Hover != INDEX_NONE ? (bHammer ? TEXT("Release to upgrade") : TEXT("Release to pick"))
+		: (bHammer ? TEXT("Move the mouse to a grade") : TEXT("Move the mouse to a piece")), SmallFont, Centre.X, Centre.Y + 18.f, FLinearColor(1.f, 0.85f, 0.2f, 1.f));
 
 	// pointer dot
 	const FVector2D Pointer = Build->GetWheelPointer();

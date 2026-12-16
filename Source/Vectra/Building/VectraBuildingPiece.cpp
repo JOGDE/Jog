@@ -131,6 +131,11 @@ void AVectraBuildingPiece::BeginPlay()
 
 	Super::BeginPlay();
 
+	if (PieceType == EVectraPieceType::Foundation)
+	{
+		SkirtDepth = ComputeSkirtDepth(GetWorld(), GetActorTransform());
+	}
+
 	RebuildVisuals();
 	OnRep_LockVisual();
 
@@ -169,7 +174,35 @@ void AVectraBuildingPiece::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen)
+float AVectraBuildingPiece::ComputeSkirtDepth(const UWorld* World, const FTransform& PieceTransform)
+{
+	if (!World)
+	{
+		return 0.f;
+	}
+
+	const float Bottom = float(PieceTransform.GetLocation().Z) - VectraBuild::FoundationDepth;
+	const FVector Points[5] = { FVector(0, 0, 0), FVector(135, 135, 0), FVector(-135, 135, 0), FVector(135, -135, 0), FVector(-135, -135, 0) };
+
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(VectraFoundationSkirt), false);
+
+	float Deepest = 0.f;
+	for (const FVector& P : Points)
+	{
+		const FVector Top = PieceTransform.TransformPosition(P + FVector(0.f, 0.f, 50.f));
+		const FVector End(Top.X, Top.Y, Bottom - VectraBuild::MaxSkirtDepth - 100.f);
+		FHitResult Hit;
+		const float GroundZ = World->LineTraceSingleByObjectType(Hit, Top, End, Objects, Params) ? float(Hit.ImpactPoint.Z) : float(End.Z);
+		Deepest = FMath::Max(Deepest, Bottom - GroundZ);
+	}
+
+	// a little into the ground so there's no seam
+	return Deepest > 5.f ? FMath::Min(Deepest + 30.f, VectraBuild::MaxSkirtDepth) : 0.f;
+}
+
+void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVectraPieceType Type, bool bOpen, float SkirtDepth)
 {
 	if (!Target)
 	{
@@ -190,6 +223,11 @@ void AVectraBuildingPiece::BuildShape(UInstancedStaticMeshComponent* Target, EVe
 	{
 	case EVectraPieceType::Foundation:
 		Box(FVector(0.f, 0.f, -VectraBuild::FoundationDepth * 0.5f), FVector(300.f, 300.f, VectraBuild::FoundationDepth));
+		if (SkirtDepth > 0.f)
+		{
+			// slope support under the block, slightly narrower so it reads as a footing
+			Box(FVector(0.f, 0.f, -VectraBuild::FoundationDepth - SkirtDepth * 0.5f), FVector(280.f, 280.f, SkirtDepth));
+		}
 		break;
 
 	case EVectraPieceType::Floor:
@@ -331,7 +369,7 @@ void AVectraBuildingPiece::RebuildVisuals()
 	}
 	else
 	{
-		BuildShape(Shape, PieceType);
+		BuildShape(Shape, PieceType, false, SkirtDepth);
 	}
 
 	VectraCollision::SyncBoxes(this, Shape, CollisionBoxes, TEXT("BlockAllDynamic"));

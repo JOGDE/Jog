@@ -49,13 +49,31 @@ AVectraBuildPreview::AVectraBuildPreview()
 	}
 }
 
-void AVectraBuildPreview::ShowPiece(EVectraPieceType Type, const FTransform& Transform, bool bValid)
+void AVectraBuildPreview::ShowPiece(EVectraPieceType Type, const FTransform& Transform, bool bValid, float SkirtDepth)
 {
-	if (Type != ShownType)
+	const bool bNewType = Type != ShownType;
+	if (bNewType || FMath::Abs(SkirtDepth - ShownSkirt) > 10.f)
 	{
-		AVectraBuildingPiece::BuildShape(Shape, Type);
+		AVectraBuildingPiece::BuildShape(Shape, Type, false, SkirtDepth);
 		ShownType = Type;
+		ShownSkirt = SkirtDepth;
 	}
+
+	// glide between snap spots instead of teleporting (a new piece, a big jump or coming back into view snaps straight there)
+	const bool bJump = !bHasDrawn || bNewType || IsHidden() || FVector::DistSquared(DrawnTransform.GetLocation(), Transform.GetLocation()) > FMath::Square(600.f);
+	if (bJump)
+	{
+		DrawnTransform = Transform;
+	}
+	else
+	{
+		const float Delta = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
+		const float Alpha = 1.f - FMath::Exp(-22.f * Delta);   // about 90% of the way in 0.1 s, whatever the frame rate
+		DrawnTransform.SetLocation(FMath::Lerp(DrawnTransform.GetLocation(), Transform.GetLocation(), Alpha));
+		DrawnTransform.SetRotation(FQuat::Slerp(DrawnTransform.GetRotation(), Transform.GetRotation(), Alpha));
+		DrawnTransform.SetScale3D(Transform.GetScale3D());
+	}
+	bHasDrawn = true;
 
 	if (!Material)
 	{
@@ -68,10 +86,11 @@ void AVectraBuildPreview::ShowPiece(EVectraPieceType Type, const FTransform& Tra
 
 	if (Material)
 	{
-		Material->SetVectorParameterValue(TEXT("Color"), bValid ? FLinearColor(0.15f, 0.85f, 0.25f) : FLinearColor(0.9f, 0.15f, 0.12f));
+		// valid = blue, blocked = red (see-through ghost + outline: Astra, #38)
+		Material->SetVectorParameterValue(TEXT("Color"), bValid ? FLinearColor(0.15f, 0.55f, 1.0f) : FLinearColor(0.9f, 0.15f, 0.12f));
 	}
 
-	SetActorTransform(Transform);
+	SetActorTransform(DrawnTransform);
 	SetActorHiddenInGame(false);
 }
 
@@ -80,6 +99,7 @@ void AVectraBuildPreview::ShowBox(const FVector& Centre, const FVector& HalfExte
 	Shape->ClearInstances();
 	Shape->AddInstance(FTransform(FRotator::ZeroRotator, Centre, HalfExtent * 2.f / 100.f));
 	ShownType = EVectraPieceType::Count;   // the next ShowPiece rebuilds its shape
+	bHasDrawn = false;
 
 	if (!Material)
 	{
@@ -91,7 +111,7 @@ void AVectraBuildPreview::ShowBox(const FVector& Centre, const FVector& HalfExte
 	}
 	if (Material)
 	{
-		Material->SetVectorParameterValue(TEXT("Color"), bValid ? FLinearColor(0.15f, 0.85f, 0.25f) : FLinearColor(0.9f, 0.15f, 0.12f));
+		Material->SetVectorParameterValue(TEXT("Color"), bValid ? FLinearColor(0.15f, 0.55f, 1.0f) : FLinearColor(0.9f, 0.15f, 0.12f));
 	}
 
 	SetActorTransform(Transform);
@@ -261,7 +281,7 @@ void UVectraBuildComponent::UpdatePlanPreview()
 	const TArray<EVectraPieceType>& Order = GetPieceOrder();
 	PieceIndex = FMath::Clamp(PieceIndex, 0, Order.Num() - 1);
 	// while the wheel is open the ghost shows the piece under the pointer
-	const int32 Hover = GetWheelHover();
+	const int32 Hover = bHammerWheel ? INDEX_NONE : GetWheelHover();
 	const EVectraPieceType Type = Order[Hover != INDEX_NONE ? Hover : PieceIndex];
 
 	const FVector ViewLocation = Character->GetFirstPersonCameraComponent()->GetComponentLocation();
@@ -269,7 +289,13 @@ void UVectraBuildComponent::UpdatePlanPreview()
 
 	FText Error;
 	FVectraBuildPlacement Placement;
-	bHasPlacement = Subsystem->ComputeSnap(Type, Rotation, ViewLocation, ViewDir, Character->GetActorRotation().Yaw, Character, Placement, Error);
+	bHasPlacement = Subsystem->ComputeSnap(Type, Rotation, ViewLocation, ViewDir, Character->GetActorRotation().Yaw, Character, Placement, Error,
+		bHasLastSnap ? &LastSnap : nullptr);
+	bHasLastSnap = bHasPlacement;
+	if (bHasPlacement)
+	{
+		LastSnap = Placement;
+	}
 
 	bPlacementValid = false;
 	if (bHasPlacement)
@@ -294,7 +320,9 @@ void UVectraBuildComponent::UpdatePlanPreview()
 
 	if (bHasPlacement && Preview)
 	{
-		Preview->ShowPiece(Type, UVectraBuildingSubsystem::PieceTransform(Placement), bPlacementValid);
+		const FTransform PieceXf = UVectraBuildingSubsystem::PieceTransform(Placement);
+		const float Skirt = Type == EVectraPieceType::Foundation ? AVectraBuildingPiece::ComputeSkirtDepth(GetWorld(), PieceXf) : 0.f;
+		Preview->ShowPiece(Type, PieceXf, bPlacementValid, Skirt);
 	}
 	else if (Preview)
 	{
@@ -437,7 +465,7 @@ void UVectraBuildComponent::UpdateHammerPrompt()
 		Amount = ScaleCost(Character, Amount);
 		bool bAffordable = false;
 		const FString Cost = CostText(Item, Amount, Character ? Character->GetInventory() : nullptr, bAffordable);
-		Line += FString::Printf(TEXT("\nLMB upgrade to %s  -  %s"), *VectraBuild::GetUpgradeLabel(Piece->PieceType, Next), *Cost);
+		Line += FString::Printf(TEXT("\nLMB upgrade to %s  -  %s\nHold RMB: pick any grade"), *VectraBuild::GetUpgradeLabel(Piece->PieceType, Next), *Cost);
 		bPromptError = !bAffordable;
 	}
 
@@ -475,7 +503,7 @@ bool UVectraBuildComponent::HandlePrimary()
 	{
 		if (AVectraBuildingPiece* Piece = TraceForPiece(400.f))
 		{
-			ServerUpgrade(Piece);
+			ServerUpgrade(Piece, EVectraBuildGrade::Count);
 		}
 		else if (AActor* Deployable = TraceForDeployable(400.f))
 		{
@@ -492,6 +520,10 @@ void UVectraBuildComponent::HandleCycle()
 	if (IsHoldingBuildingPlan())
 	{
 		OpenWheel();
+	}
+	else if (IsHoldingHammer())
+	{
+		OpenHammerWheel();
 	}
 }
 
@@ -522,6 +554,32 @@ namespace VectraWheel
 
 	/** Pointer has to be this far out (0..1) before a piece is picked */
 	static constexpr float DeadZone = 0.35f;
+
+	/** The hammer's grade wheel, clockwise from the top */
+	static const EVectraBuildGrade Grades[4] = { EVectraBuildGrade::Wood, EVectraBuildGrade::Stone, EVectraBuildGrade::Metal, EVectraBuildGrade::Armored };
+}
+
+void UVectraBuildComponent::OpenHammerWheel()
+{
+	if (bWheelOpen)
+	{
+		return;
+	}
+
+	AVectraBuildingPiece* Piece = TraceForPiece(400.f);
+	if (!Piece || !VectraBuild::CanUpgrade(Piece->PieceType) || VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade) == EVectraBuildGrade::Count)
+	{
+		return;
+	}
+
+	WheelTarget = Piece;
+	bHammerWheel = true;
+	OpenWheel();
+	if (!bWheelOpen)
+	{
+		bHammerWheel = false;
+		WheelTarget = nullptr;
+	}
 }
 
 void UVectraBuildComponent::OpenWheel()
@@ -529,6 +587,10 @@ void UVectraBuildComponent::OpenWheel()
 	if (bWheelOpen)
 	{
 		return;
+	}
+	if (IsHoldingBuildingPlan())
+	{
+		bHammerWheel = false;
 	}
 
 	AShooterCharacter* Character = GetCharacter();
@@ -556,13 +618,25 @@ void UVectraBuildComponent::CloseWheel(bool bApply)
 	if (bApply)
 	{
 		const int32 Hover = GetWheelHover();
-		if (Hover != INDEX_NONE)
+		if (Hover != INDEX_NONE && IsWheelOptionEnabled(Hover))
 		{
-			SelectPiece(Hover);
+			if (bHammerWheel)
+			{
+				if (AVectraBuildingPiece* Piece = WheelTarget.Get())
+				{
+					ServerUpgrade(Piece, VectraWheel::Grades[Hover]);
+				}
+			}
+			else
+			{
+				SelectPiece(Hover);
+			}
 		}
 	}
 
 	bWheelOpen = false;
+	bHammerWheel = false;
+	WheelTarget = nullptr;
 	WheelPointer = FVector2D::ZeroVector;
 
 	if (AShooterCharacter* Character = GetCharacter())
@@ -581,8 +655,8 @@ int32 UVectraBuildComponent::GetWheelHover() const
 		return INDEX_NONE;
 	}
 
-	// pieces go clockwise from the top: angle 0 = straight up
-	const int32 Count = GetPieceOrder().Num();
+	// options go clockwise from the top: angle 0 = straight up
+	const int32 Count = GetWheelCount();
 	const float Step = 360.f / Count;
 	float Angle = FMath::RadiansToDegrees(FMath::Atan2(float(WheelPointer.X), float(WheelPointer.Y)));
 	Angle = FMath::Fmod(Angle + Step * 0.5f + 360.f, 360.f);
@@ -607,6 +681,123 @@ FString UVectraBuildComponent::GetPieceCostText(EVectraPieceType Type, bool& bOu
 	return CostText(CostItem, CostAmount, Character ? Character->GetInventory() : nullptr, bOutAffordable);
 }
 
+int32 UVectraBuildComponent::GetWheelCount() const
+{
+	return bHammerWheel ? int32(UE_ARRAY_COUNT(VectraWheel::Grades)) : GetPieceOrder().Num();
+}
+
+FString UVectraBuildComponent::GetWheelLabel(int32 Index) const
+{
+	if (bHammerWheel)
+	{
+		const AVectraBuildingPiece* Piece = WheelTarget.Get();
+		if (Index < 0 || Index >= GetWheelCount())
+		{
+			return FString();
+		}
+		return Piece ? VectraBuild::GetUpgradeLabel(Piece->PieceType, VectraWheel::Grades[Index]) : VectraBuild::GetGradeName(VectraWheel::Grades[Index]).ToString();
+	}
+	return GetPieceOrder().IsValidIndex(Index) ? VectraBuild::GetPieceName(GetPieceOrder()[Index]).ToString() : FString();
+}
+
+FString UVectraBuildComponent::GetWheelCost(int32 Index, bool& bOutAffordable) const
+{
+	bOutAffordable = false;
+	if (Index < 0 || Index >= GetWheelCount())
+	{
+		return FString();
+	}
+
+	if (!bHammerWheel)
+	{
+		return GetPieceCostText(GetPieceOrder()[Index], bOutAffordable);
+	}
+
+	const AVectraBuildingPiece* Piece = WheelTarget.Get();
+	if (!Piece)
+	{
+		return FString();
+	}
+	if (!IsWheelOptionEnabled(Index))
+	{
+		return Piece->Grade >= VectraWheel::Grades[Index] ? TEXT("Already this grade or better") : TEXT("Not for this piece");
+	}
+
+	const AShooterCharacter* Character = GetCharacter();
+	FName Item;
+	int32 Amount = 0;
+	VectraBuild::GetUpgradeCost(Piece->PieceType, VectraWheel::Grades[Index], Item, Amount);
+	Amount = ScaleCost(Character, Amount);
+	return CostText(Item, Amount, Character ? Character->GetInventory() : nullptr, bOutAffordable);
+}
+
+bool UVectraBuildComponent::IsWheelOptionCurrent(int32 Index) const
+{
+	if (bHammerWheel)
+	{
+		const AVectraBuildingPiece* Piece = WheelTarget.Get();
+		return Piece && Index >= 0 && Index < GetWheelCount() && Piece->Grade == VectraWheel::Grades[Index];
+	}
+	return Index == PieceIndex;
+}
+
+bool UVectraBuildComponent::IsWheelOptionEnabled(int32 Index) const
+{
+	if (Index < 0 || Index >= GetWheelCount())
+	{
+		return false;
+	}
+	if (!bHammerWheel)
+	{
+		return true;
+	}
+
+	const AVectraBuildingPiece* Piece = WheelTarget.Get();
+	if (!Piece || !VectraBuild::CanUpgrade(Piece->PieceType) || VectraWheel::Grades[Index] <= Piece->Grade)
+	{
+		return false;
+	}
+	// doors and window bars only come in wood, sheet metal and armored
+	if (VectraBuild::IsInsert(Piece->PieceType) && VectraWheel::Grades[Index] == EVectraBuildGrade::Stone)
+	{
+		return false;
+	}
+	return true;
+}
+
+FLinearColor UVectraBuildComponent::GetWheelGroupColor(int32 Index) const
+{
+	if (bHammerWheel)
+	{
+		return (Index >= 0 && Index < GetWheelCount()) ? VectraBuild::GetGradeColor(VectraWheel::Grades[Index]) : FLinearColor::Gray;
+	}
+
+	if (!GetPieceOrder().IsValidIndex(Index))
+	{
+		return FLinearColor::Gray;
+	}
+
+	// colour strip per kind of piece (placeholder until Astra styles it, #38)
+	switch (GetPieceOrder()[Index])
+	{
+	case EVectraPieceType::Foundation:
+	case EVectraPieceType::Floor:
+	case EVectraPieceType::FloorFrame:
+	case EVectraPieceType::Roof:
+	case EVectraPieceType::Stairs:
+		return FLinearColor(0.25f, 0.55f, 0.95f, 1.f);   // floors and levels
+	case EVectraPieceType::Door:
+	case EVectraPieceType::DoubleDoor:
+	case EVectraPieceType::GarageDoor:
+	case EVectraPieceType::WindowBars:
+		return FLinearColor(0.95f, 0.55f, 0.15f, 1.f);   // doors and defences
+	case EVectraPieceType::ToolCupboard:
+		return FLinearColor(0.35f, 0.85f, 0.40f, 1.f);   // base claim
+	default:
+		return FLinearColor(0.75f, 0.75f, 0.75f, 1.f);   // walls
+	}
+}
+
 void UVectraBuildComponent::TickWheel()
 {
 	if (!bWheelOpen)
@@ -615,7 +806,8 @@ void UVectraBuildComponent::TickWheel()
 	}
 
 	AShooterCharacter* Character = GetCharacter();
-	if (!Character || !IsHoldingBuildingPlan() || Character->IsDead() || Character->IsDowned() || Character->IsAnyWindowOpen())
+	const bool bStillHolding = bHammerWheel ? (IsHoldingHammer() && WheelTarget.IsValid()) : IsHoldingBuildingPlan();
+	if (!Character || !bStillHolding || Character->IsDead() || Character->IsDowned() || Character->IsAnyWindowOpen())
 	{
 		CloseWheel(false);
 		return;
@@ -696,7 +888,7 @@ void UVectraBuildComponent::ServerPlace_Implementation(FVectraBuildPlacement Pla
 	Character->GetInventory()->RemoveItem(CostItem, CostAmount);
 }
 
-void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* Piece)
+void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* Piece, EVectraBuildGrade ToGrade)
 {
 	AShooterCharacter* Character = GetCharacter();
 	UVectraBuildingSubsystem* Subsystem = GetWorld()->GetSubsystem<UVectraBuildingSubsystem>();
@@ -705,10 +897,21 @@ void UVectraBuildComponent::ServerUpgrade_Implementation(AVectraBuildingPiece* P
 		return;
 	}
 
-	const EVectraBuildGrade Next = VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade);
+	EVectraBuildGrade Next = VectraBuild::GetNextGrade(Piece->PieceType, Piece->Grade);
 	if (Next == EVectraBuildGrade::Count)
 	{
 		return;
+	}
+
+	// grade wheel: straight to a higher grade (only ones that piece can have)
+	if (ToGrade != EVectraBuildGrade::Count)
+	{
+		if (ToGrade <= Piece->Grade || ToGrade > EVectraBuildGrade::Armored ||
+			(VectraBuild::IsInsert(Piece->PieceType) && ToGrade == EVectraBuildGrade::Stone))
+		{
+			return;
+		}
+		Next = ToGrade;
 	}
 
 	if (FVector::Dist(Piece->GetActorLocation(), Character->GetPawnViewLocation()) > 600.f)

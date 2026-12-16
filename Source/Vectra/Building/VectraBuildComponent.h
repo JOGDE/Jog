@@ -24,7 +24,8 @@ public:
 
 	AVectraBuildPreview();
 
-	void ShowPiece(EVectraPieceType Type, const FTransform& Transform, bool bValid);
+	/** Glides to Transform (snaps straight there when it's far away or a new piece). SkirtDepth = extra support under a foundation */
+	void ShowPiece(EVectraPieceType Type, const FTransform& Transform, bool bValid, float SkirtDepth = 0.f);
 
 	/** Plain box ghost, used for deployables (workbench, furnace) */
 	void ShowBox(const FVector& Centre, const FVector& HalfExtent, const FTransform& Transform, bool bValid);
@@ -39,6 +40,11 @@ protected:
 	UMaterialInstanceDynamic* Material;
 
 	EVectraPieceType ShownType = EVectraPieceType::Count;
+	float ShownSkirt = 0.f;
+
+	/** Where the ghost is drawn right now (it slides towards the snap spot) */
+	FTransform DrawnTransform;
+	bool bHasDrawn = false;
 };
 
 /**
@@ -46,7 +52,8 @@ protected:
  *  Building plan in hand: aim to see the snapped preview, left click to place,
  *  R to rotate. Hold right click to open the piece wheel, move the mouse towards a piece
  *  and let go (or left click) to pick it.
- *  Hammer in hand: aim at a piece, left click to upgrade it one grade.
+ *  Hammer in hand: aim at a piece, left click to upgrade it one grade, or hold right click
+ *  for the grade wheel and pick any higher grade straight away.
  */
 UCLASS(ClassGroup=(Vectra))
 class VECTRA_API UVectraBuildComponent : public UActorComponent
@@ -69,7 +76,7 @@ public:
 	/** Left click. Returns true if a build tool used the click */
 	bool HandlePrimary();
 
-	/** Right click pressed: with the building plan out, opens the piece wheel */
+	/** Right click pressed: building plan = piece wheel, hammer aimed at a piece = grade wheel */
 	void HandleCycle();
 
 	/** Right click released: picks the piece under the wheel's pointer and closes it. Returns true if the wheel was open */
@@ -79,14 +86,28 @@ public:
 
 	bool IsWheelOpen() const { return bWheelOpen; }
 
-	/** Opens the wheel. Mouse look is paused while it's open; the mouse moves the wheel's pointer instead */
+	/** True when the open wheel is the hammer's grade wheel */
+	bool IsHammerWheel() const { return bWheelOpen && bHammerWheel; }
+
+	/** Opens the piece wheel. Mouse look is paused while it's open; the mouse moves the wheel's pointer instead */
 	void OpenWheel();
 
-	/** Closes the wheel. bApply = switch to the piece under the pointer (if any) */
+	/** Opens the hammer's grade wheel for the piece you're aiming at */
+	void OpenHammerWheel();
+
+	/** Closes the wheel. bApply = use the option under the pointer (pick the piece / upgrade to the grade) */
 	void CloseWheel(bool bApply);
 
-	/** Index into GetPieceOrder() under the pointer, or INDEX_NONE while the pointer is still in the middle */
+	/** Option under the pointer, or INDEX_NONE while the pointer is still in the middle */
 	int32 GetWheelHover() const;
+
+	// what the HUD draws for each option of the open wheel
+	int32 GetWheelCount() const;
+	FString GetWheelLabel(int32 Index) const;
+	FString GetWheelCost(int32 Index, bool& bOutAffordable) const;
+	bool IsWheelOptionCurrent(int32 Index) const;
+	bool IsWheelOptionEnabled(int32 Index) const;
+	FLinearColor GetWheelGroupColor(int32 Index) const;
 
 	/** Pointer offset from the wheel's centre, length 0..1 (x right, y up) */
 	FVector2D GetWheelPointer() const { return WheelPointer; }
@@ -118,8 +139,9 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerPlace(FVectraBuildPlacement Placement);
 
+	/** ToGrade = Count means the next grade up (left click); otherwise straight to that grade (grade wheel) */
 	UFUNCTION(Server, Reliable)
-	void ServerUpgrade(AVectraBuildingPiece* Piece);
+	void ServerUpgrade(AVectraBuildingPiece* Piece, EVectraBuildGrade ToGrade);
 
 	UFUNCTION(Server, Reliable)
 	void ServerPlaceDeployable(FName Item, FVector Location, float Yaw);
@@ -151,7 +173,15 @@ protected:
 	uint8 Rotation = 0;
 
 	bool bWheelOpen = false;
+	bool bHammerWheel = false;
 	FVector2D WheelPointer = FVector2D::ZeroVector;
+
+	/** The piece the grade wheel upgrades */
+	TWeakObjectPtr<AVectraBuildingPiece> WheelTarget;
+
+	/** The last snap, so the ghost sticks to it unless the aim clearly moves on */
+	bool bHasLastSnap = false;
+	FVectraBuildPlacement LastSnap;
 
 	/** Reads the mouse into WheelPointer, closes the wheel if the plan was put away */
 	void TickWheel();
